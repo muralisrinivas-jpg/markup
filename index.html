@@ -1,0 +1,1979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Markup — video review</title>
+<meta name="claude:search" content="Markup is a video review tool. Open a video or a set of storyboard stills, pause on a frame, and mark it with a pointer, square, circle, line, arrow, freehand drawing or text, then type what should change. Notes become timecoded markers on a timeline, and a Send to Claude button saves them with pictures of the marked frames. Black glass interface laid out like a video editing app, similar to a frame-accurate review and annotation page.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --bg:#111; --panel:#232323; --panel2:#1B1B1B; --raise:#2E2E2E; --hover:#3A3A3A; --line:#383838; --edge:#0A0A0A;
+    --text:#D8D8D8; --muted:#9A9A9A; --faint:#6E6E6E; --accent:#2D8CEB; --accent2:#1473E6; --marker:#5FBF4A; --clip:#6F7BD0;
+    --mono:ui-monospace,"SF Mono",Menlo,monospace;
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  html{color-scheme:dark}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:"Adobe Clean","Source Sans 3",-apple-system,"Segoe UI",system-ui,sans-serif; font-size:12px; -webkit-font-smoothing:antialiased;
+    display:grid; grid-template-rows:auto 1fr auto; gap:var(--s1); padding:var(--s1); overflow:hidden; user-select:none;
+  }
+  button{font:inherit;color:inherit;cursor:pointer}
+  textarea,select{color:var(--text)}
+  .panel{background:var(--panel); border:1px solid var(--edge); border-radius:6px; min-width:0; min-height:0; overflow:hidden}
+  .phead{display:flex; align-items:center; gap:var(--s3); height:30px; padding:0 var(--s3); background:var(--panel2); border-bottom:1px solid var(--edge); color:var(--muted); flex:none}
+  .tab{color:var(--text); font-weight:600; height:100%; display:flex; align-items:center; gap:var(--s1); box-shadow:inset 0 -2px 0 var(--accent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .composer .tab,.list .tab{flex:none}
+  .tab span{font-weight:400; color:var(--muted); overflow:hidden; text-overflow:ellipsis}
+  .hint{margin-left:auto; color:var(--faint); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .btn{
+    background:var(--raise); border:1px solid var(--line); border-radius:4px; color:var(--text);
+    padding:4px 10px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; line-height:16px;
+  }
+  .btn:hover{background:var(--hover); color:#fff}
+  .btn.on{border-color:var(--accent); color:var(--accent); background:#1E2A38}
+  .btn:disabled{opacity:.5; cursor:not-allowed}
+  .btn:focus-visible,textarea:focus,select:focus{outline:1px solid var(--accent); outline-offset:0}
+  .btn svg{width:18px;height:18px;display:block}
+  kbd{font:inherit;font-size:10px;opacity:.7}
+  .group{display:flex; align-items:center; gap:var(--s1)}
+  .label{font-size:11px; color:var(--faint); margin-right:var(--s1)}
+
+  /* top bar */
+  header{display:flex; align-items:center; gap:var(--s2); height:36px; padding:0 var(--s2); background:var(--panel2); border:1px solid var(--edge); border-radius:6px}
+  .logo{font-weight:700; font-size:14px; color:#fff; padding-right:var(--s2); border-right:1px solid var(--line); margin-right:var(--s1)}
+  .file{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted)}
+  .live{color:var(--faint); white-space:nowrap; padding:0 var(--s2)}
+  .live.on{color:var(--marker)}
+  .btn.send,.btn.add{background:var(--accent2); border-color:var(--accent2); color:#fff; font-weight:600}
+  .btn.send:hover,.btn.add:hover{background:var(--accent)}
+
+  /* workspace */
+  main{display:grid; grid-template-columns:42px 1fr 340px; gap:var(--s1); min-height:0}
+  .tools{display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0; overflow:auto}
+  .tools .btn{width:32px; height:30px; padding:0; justify-content:center; font-size:0; gap:0; background:transparent; border-color:transparent; color:#B9B9B9}
+  .tools .btn:hover{background:var(--hover); color:#fff}
+  .tools .btn.on{background:#1E2A38; border-color:transparent; color:var(--accent)}
+
+  .monitor{display:grid; grid-template-rows:auto 1fr auto}
+  .opts{margin-left:auto; display:flex; align-items:center; gap:var(--s3)}
+  .opts .btn{padding:2px 8px}
+  .sw{width:16px;height:16px;border-radius:3px;border:1px solid #000;padding:0; box-shadow:0 0 0 1px #555}
+  .sw.on{box-shadow:0 0 0 2px #fff}
+  .stageWrap{background:#0B0B0B; position:relative; min-height:0; display:flex; align-items:center; justify-content:center; overflow:hidden}
+  .stage{position:relative; display:none}
+  .stage video,.stage #still{width:100%;height:100%;display:block;background:#000}
+  .stage #still{display:none}
+  .stage svg{position:absolute; inset:0; width:100%; height:100%; touch-action:none}
+  .stage .typing{position:absolute; transform:translateY(-50%); font:800 20px Arial,Helvetica,sans-serif; border:1px solid var(--accent);
+    background:rgba(20,20,20,.9); color:#fff; padding:2px 6px; min-width:160px; z-index:2; user-select:text}
+  .drop{border:1px dashed #555; border-radius:6px; padding:28px 44px; text-align:center; cursor:pointer; color:var(--muted)}
+  .drop:hover{border-color:var(--accent); color:var(--text)}
+  .drop b{display:block; font-size:15px; font-weight:600; margin-bottom:var(--s1); color:var(--text)}
+  .stageWrap.over{outline:1px dashed var(--accent); outline-offset:-8px}
+  .mbar{display:flex; align-items:center; gap:var(--s4); flex-wrap:wrap; padding:6px var(--s3); background:var(--panel); border-top:1px solid var(--edge)}
+  .tcNow,.tltc{font-family:var(--mono); color:var(--accent); font-size:14px; letter-spacing:.02em}
+  .tcDur{font-family:var(--mono); color:var(--muted); font-size:13px}
+  .zpct{font-family:var(--mono); min-width:40px; text-align:center; color:var(--muted)}
+  .zoom .btn{padding:2px 7px}
+  .transport{margin:0 auto; gap:2px}
+  .tbtn{background:transparent; border:0; border-radius:4px; color:#C4C4C4; height:28px; min-width:30px; padding:0 6px; display:inline-flex; align-items:center; justify-content:center; font-size:11px}
+  .tbtn:hover{background:var(--hover); color:#fff}
+  .tbtn svg{width:18px;height:18px;fill:currentColor;display:block}
+  .tbtn.play{font-size:15px; min-width:40px; color:#fff}
+  .btn.sp{padding:2px 7px}
+  select{font:inherit; border:1px solid var(--line); border-radius:4px; background:var(--raise); padding:2px 4px}
+
+  /* right column */
+  .right{display:grid; grid-template-rows:auto auto 1fr; gap:var(--s1); min-height:0}
+  .composer .body{padding:var(--s3); display:grid; gap:var(--s2)}
+  .at{font-family:var(--mono); font-size:11px; color:var(--muted)}
+  textarea{font:inherit; border:1px solid var(--line); border-radius:4px; padding:var(--s2); resize:none; height:76px; width:100%; background:#171717; user-select:text}
+  textarea::placeholder{color:var(--faint)}
+  .btn.add,.btn.whole{justify-content:center; padding:6px 10px}
+  .list{display:grid; grid-template-rows:auto 1fr}
+  #notes{overflow:auto; min-height:0}
+  .empty{color:var(--muted); line-height:1.5; padding:var(--s3)}
+  .note{padding:var(--s2) var(--s3); border-bottom:1px solid #1A1A1A; cursor:pointer}
+  .note:hover{background:#2A2A2A}
+  .note.cur{background:#1E2A38; box-shadow:inset 2px 0 0 var(--accent)}
+  .note .hd{display:flex; align-items:center; gap:var(--s2); margin-bottom:2px}
+  .note .n{background:var(--marker); color:#0B1A07; border-radius:2px; padding:0 5px; font-weight:700; font-size:11px; min-width:18px; text-align:center}
+  .note.all .n{background:#39B8C8}
+  .note .tc{font-family:var(--mono); font-size:11.5px; color:var(--accent)}
+  .note .mk{font-size:11px; color:var(--faint); margin-left:auto; text-align:right}
+  .note .x{border:0; border-radius:3px; background:transparent; color:var(--faint); width:18px; height:18px; padding:0; line-height:1; flex:none}
+  .note .x:hover{background:#5A2323; color:#fff}
+  .note .by{font-size:10.5px; color:var(--muted); border:1px solid var(--line); border-radius:3px; padding:0 4px; flex:none}
+  .given{color:var(--muted); line-height:1.45; padding:var(--s2) var(--s3); border-bottom:1px solid var(--edge)}
+  .note .tx{line-height:1.45; white-space:pre-wrap; outline:none; cursor:text; padding:2px; border-radius:3px; user-select:text}
+  .note .tx:focus{background:#171717; outline:1px solid var(--accent)}
+
+  /* timeline */
+  .tl{display:grid; grid-template-columns:96px 1fr}
+  .tlhead{border-right:1px solid var(--edge); background:var(--panel2)}
+  .tltc{height:24px; display:flex; align-items:center; padding:0 var(--s2); font-size:12.5px; border-bottom:1px solid var(--edge)}
+  .trk{height:44px; display:flex; align-items:center; padding:0 var(--s2); color:var(--muted); font-weight:600}
+  .trk b{background:#34507A; color:#DDE9FF; border-radius:2px; padding:1px 6px; font-weight:600}
+  .tlbody{position:relative; cursor:pointer; touch-action:none; overflow:hidden}
+  .ruler{height:24px; position:relative; background:var(--panel2); border-bottom:1px solid var(--edge)}
+  .ruler i{position:absolute; top:10px; bottom:0; border-left:1px solid #555; padding-left:4px; font:normal 10px/14px var(--mono); color:var(--faint); white-space:nowrap}
+  .lane{height:44px; padding:5px 0; background:#1E1E1E}
+  .clip{height:100%; background:var(--clip); border:1px solid #9AA4F0; border-radius:3px; color:#10122A; font-weight:600; padding:0 var(--s2); display:none; align-items:center; overflow:hidden; white-space:nowrap}
+  .tick{position:absolute; top:3px; width:11px; height:14px; margin-left:-5.5px; background:var(--marker); clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%); z-index:1}
+  .ph{position:absolute; top:0; bottom:0; left:0; width:1px; background:var(--accent); pointer-events:none; z-index:2}
+  .ph::before{content:""; position:absolute; top:0; left:-6px; width:13px; height:16px; background:var(--accent); clip-path:polygon(0 0,100% 0,100% 55%,50% 100%,0 55%)}
+
+  /* toast + dialogs */
+  .toast{position:fixed; left:50%; bottom:130px; transform:translateX(-50%); background:#2E2E2E; color:#fff; padding:6px 14px; border:1px solid #4A4A4A; border-radius:4px;
+    box-shadow:0 6px 20px rgba(0,0,0,.6); display:none; z-index:20}
+  .modal{position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:10}
+  .card{background:#2A2A2A; border:1px solid #4A4A4A; border-radius:6px; box-shadow:0 20px 60px rgba(0,0,0,.7); padding:var(--s4); width:min(620px,90vw); display:grid; gap:var(--s3)}
+  .card h3{margin:0; font-size:15px; font-weight:600; color:#fff}
+  .card p{margin:0; line-height:1.5; color:var(--muted)}
+  .card textarea{height:200px; font-family:var(--mono); font-size:11.5px}
+  .card .row{display:flex; justify-content:flex-end; gap:var(--s2)}
+  .card .chats{display:grid; gap:var(--s1)}
+  .card .chats .btn{justify-content:flex-start; text-align:left}
+  /* ---------- look: black glass (pure black, frosted cards, white pills, soft white glow) ---------- */
+  :root{
+    --bg:#000; --panel:rgba(255,255,255,.045); --panel2:transparent; --raise:rgba(255,255,255,.06); --hover:rgba(255,255,255,.12);
+    --line:rgba(255,255,255,.15); --edge:rgba(255,255,255,.09); --text:#EDEDED; --muted:#8E8E8E; --faint:#666;
+    --accent:#fff; --accent2:#fff; --marker:#fff; --clip:rgba(255,255,255,.16);
+  }
+  body{
+    font-family:Poppins,"Avenir Next","Century Gothic",-apple-system,system-ui,sans-serif; gap:10px; padding:12px;
+    background:
+      radial-gradient(900px 380px at 50% -6%, rgba(255,255,255,.17), transparent 70%),
+      radial-gradient(700px 380px at 88% 104%, rgba(255,255,255,.07), transparent 70%), #000;
+  }
+  .panel,header{
+    -webkit-backdrop-filter:blur(26px); backdrop-filter:blur(26px);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.08), 0 0 70px rgba(255,255,255,.04);
+  }
+  .panel{border-radius:22px}
+  .phead{height:40px; padding:0 18px}
+  .tab{box-shadow:none; font-weight:500}
+  .btn{border-radius:999px; padding:5px 14px; background:#000}
+  .btn:hover{background:#1C1C1C}
+  .btn.on,.btn.send,.btn.add{background:#fff; color:#000; border-color:#fff; font-weight:500}
+  .btn.on:hover,.btn.send:hover,.btn.add:hover{background:#D9D9D9; color:#000}
+  header{border-radius:999px; height:48px; padding:0 8px 0 20px; background:var(--panel); border-color:var(--line)}
+  .logo{border-right:0; font-weight:600; font-size:15px; display:flex; flex-direction:column; line-height:1.1}
+  .logo small{font-size:10.5px; font-weight:400; color:var(--muted); letter-spacing:.05em}
+  .btn.send,.btn.load{padding:7px 18px}
+  .live.on{color:#fff}
+  main{gap:10px; grid-template-columns:54px 1fr 340px}
+  .tools{padding:10px 0; gap:6px; border-radius:27px}
+  .tools .btn{width:36px; height:36px; border-radius:50%; border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.04)}
+  .tools .btn.on{background:#fff; color:#000; border-color:#fff}
+  .opts .btn{padding:3px 12px}
+  .sw{border-radius:50%}
+  .stageWrap{background:#000}
+  .drop{border:1px solid var(--line); border-radius:26px; background:rgba(255,255,255,.05); padding:34px 56px; position:relative; z-index:1;
+    -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px); box-shadow:0 0 80px rgba(255,255,255,.08)}
+  .drop b{font-size:18px; font-weight:500}
+  .stageWrap:has(#drop:not([style*="none"]))::before{
+    content:"Review"; position:absolute; left:50%; top:50%; transform:translate(-50%,-82%);
+    font-size:min(21vw,250px); font-weight:600; letter-spacing:-.04em; line-height:1; color:#fff;
+  }
+  .pop{position:absolute; display:none; width:270px; z-index:5; padding:12px; border:1px solid var(--line); border-radius:18px;
+    background:rgba(18,18,18,.82); -webkit-backdrop-filter:blur(24px); backdrop-filter:blur(24px); box-shadow:0 12px 40px rgba(0,0,0,.7), 0 0 50px rgba(255,255,255,.07)}
+  .pop .phd{display:flex; align-items:center; gap:var(--s2); margin-bottom:var(--s2); font-family:var(--mono); font-size:11.5px; color:var(--muted)}
+  .pop .pn{background:#fff; color:#000; border-radius:999px; min-width:22px; height:22px; line-height:22px; text-align:center; font:600 12px/22px inherit; padding:0 6px}
+  .pop .x{margin-left:auto; border:0; background:transparent; color:var(--muted); width:22px; height:22px; border-radius:50%; padding:0}
+  .pop .x:hover{background:rgba(255,255,255,.18); color:#fff}
+  .pop textarea{height:62px}
+  .pop .prow{display:flex; align-items:center; gap:var(--s2); margin-top:var(--s2); color:var(--faint); font-size:10.5px}
+  .pop .prow .btn{margin-left:auto; padding:5px 16px}
+  .tabs{display:flex; align-items:center; gap:6px; min-width:0; overflow-x:auto; scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabp{display:inline-flex; align-items:center; gap:6px; flex:none; max-width:230px; border:1px solid var(--line); border-radius:999px;
+    background:transparent; color:var(--muted); padding:3px 6px 3px 12px; white-space:nowrap; line-height:18px}
+  .tabp:hover{color:#fff; border-color:rgba(255,255,255,.4)}
+  .tabp span{overflow:hidden; text-overflow:ellipsis}
+  .tabp b{font-weight:500; opacity:.7}
+  .tabp i{font-style:normal; width:18px; height:18px; border-radius:50%; display:grid; place-items:center; flex:none}
+  .tabp i:hover{background:rgba(128,128,128,.45)}
+  .tabp.on{background:#fff; color:#000; border-color:#fff; font-weight:500}
+  .tabp.add{padding:3px 11px}
+  .curfile{color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+  .mbar{padding:10px 18px; background:transparent}
+  .tcNow,.tltc,.note .tc{color:#fff}
+  .zoom .btn,.btn.sp{padding:3px 10px}
+  .tbtn{border-radius:50%; min-width:32px; height:32px}
+  .tbtn.play{background:#fff; color:#000; min-width:38px; height:38px; margin:0 4px}
+  .tbtn.play:hover{background:#D9D9D9; color:#000}
+  select{border-radius:999px; background:#000; padding:3px 8px}
+  .right{gap:10px}
+  .composer .body{padding:14px 16px 16px}
+  textarea{border-radius:14px; background:rgba(0,0,0,.55); padding:10px 12px}
+  .btn.add,.btn.whole{padding:9px 14px}
+  .note{padding:11px 18px; border-bottom:1px solid var(--edge)}
+  .given{padding:11px 18px}
+  .note:hover{background:rgba(255,255,255,.05)}
+  .note.cur{background:rgba(255,255,255,.10); box-shadow:inset 2px 0 0 #fff}
+  .note .n{background:rgba(255,255,255,.08); color:#fff; border:1px solid rgba(255,255,255,.2); border-radius:999px; min-width:22px; line-height:20px; padding:0 6px; font-weight:500}
+  .note.all .n{background:#fff; color:#000; border-color:#fff}
+  .note .x:hover{background:rgba(255,255,255,.2)}
+  .tl{grid-template-columns:132px 1fr}
+  .tlhead{background:transparent}
+  .tltc,.trk{padding:0 18px}
+  .trk b{background:rgba(255,255,255,.1); color:#fff; border-radius:999px; padding:2px 10px; font-weight:500}
+  .ruler{background:transparent}
+  .lane{background:transparent; padding:6px 10px 8px 0}
+  .clip{border:1px solid rgba(255,255,255,.22); border-radius:12px; color:#fff; font-weight:500; padding:0 14px;
+    background:linear-gradient(90deg,rgba(255,255,255,.22),rgba(255,255,255,.07))}
+  .ph{box-shadow:0 0 10px rgba(255,255,255,.9)}
+  .toast{border-radius:999px; background:#fff; color:#000; border:0; padding:8px 18px}
+  .modal{-webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px)}
+  .card{background:rgba(22,22,22,.78); border:1px solid var(--line); border-radius:26px; padding:26px;
+    -webkit-backdrop-filter:blur(30px); backdrop-filter:blur(30px); box-shadow:0 0 90px rgba(255,255,255,.09)}
+  .card h3{font-size:20px; font-weight:500}
+  /* ---------- review tools: status, replies, pictures, ranges, beats, versions ---------- */
+  .savechip{color:var(--faint); white-space:nowrap; font-size:11.5px; min-width:0}
+  .savechip.bad{color:#111; background:#ffb4a8; border-radius:999px; padding:3px 10px; cursor:pointer; font-weight:500}
+  .list{grid-template-rows:auto auto 1fr}
+  .filters{display:flex; align-items:center; gap:4px; padding:8px 16px; border-bottom:1px solid var(--edge)}
+  .filters #copyBtn{margin-left:auto}
+  .filters{flex-wrap:wrap; row-gap:6px} .filters .btn{flex:none; white-space:nowrap}
+  .filters .btn{padding:1px 9px; font-size:11.5px}
+  .filters .btn.on{background:#fff; color:#000; border-color:#fff}
+  .note.done{opacity:.55}
+  .note .st{font-size:10.5px; border:1px solid var(--line); border-radius:999px; padding:0 7px; background:transparent; color:var(--muted); flex:none; line-height:17px}
+  .note .st:hover{color:#fff; border-color:rgba(255,255,255,.5)}
+  .note.done .st{color:#9be7ab; border-color:rgba(155,231,171,.5)}
+  .note .reply{margin-top:6px; padding:6px 9px; border-left:2px solid rgba(255,255,255,.5); background:rgba(255,255,255,.05); border-radius:0 6px 6px 0; line-height:1.45; white-space:pre-wrap; color:var(--text); user-select:text; cursor:text}
+  .note .reply b{display:block; font-size:10.5px; font-weight:500; color:var(--muted); margin-bottom:1px}
+  .note .edited{font-size:10.5px; color:#ffd88a; margin-top:4px}
+  .pics{display:flex; flex-wrap:wrap; gap:6px; margin-top:6px}
+  .pics:empty{display:none}
+  .pics .pic{position:relative; width:54px; height:40px; border-radius:6px; overflow:hidden; border:1px solid var(--line); cursor:zoom-in; background:#000}
+  .pics .pic img{width:100%; height:100%; object-fit:cover; display:block}
+  .pics .pic i{position:absolute; top:1px; right:1px; width:15px; height:15px; border-radius:50%; background:rgba(0,0,0,.75); color:#fff; font-style:normal; font-size:11px; line-height:15px; text-align:center; cursor:pointer}
+  #pModal .card{width:auto; max-width:92vw} #pModal img{max-width:88vw; max-height:78vh; display:block; border-radius:6px}
+  .tick.range{clip-path:none; height:6px; top:4px; margin-left:0; border-radius:3px; opacity:.85; min-width:4px}
+  .tick.done{opacity:.35}
+  .tick.inpt{background:#fff; width:2px; margin-left:-1px; clip-path:none; height:20px; top:0}
+  .ruler.hasbeats{height:40px}
+  .ruler.hasbeats > i{bottom:15px}
+  .beats{position:absolute; left:0; right:0; bottom:1px; height:13px; pointer-events:none}
+  .beats i{position:absolute; top:0; bottom:0; border-left:1px solid rgba(255,255,255,.55); background:rgba(255,255,255,.07); font:normal 9.5px/13px var(--mono); color:var(--muted); padding-left:4px; white-space:nowrap; overflow:hidden; box-sizing:border-box}
+  select.ver{flex:none; max-width:150px; border-radius:999px; padding:2px 8px}
+  .btn.on2{background:#fff; color:#000; border-color:#fff}
+  .btn.sendall{display:none}
+  body.full{grid-template-rows:minmax(0,1fr)}
+  body.full > header, body.full > .timeline{display:none}
+  .fsexit{display:none} body.full .fsexit{display:inline-flex}
+  body.full.nativefs{padding-top:40px}
+  body.full .mbar .label, body.full #fps{display:none}     /* room for the exit button on one row */
+  .pix{position:absolute; left:10px; bottom:8px; z-index:3; font-family:var(--mono); font-size:11px; color:#ddd; white-space:nowrap; pointer-events:none; background:rgba(0,0,0,.55); padding:1px 6px; border-radius:4px}
+  .pix:empty{display:none}
+  .note .tc{white-space:nowrap}
+  .note .hd{flex-wrap:wrap; row-gap:2px}
+  .mini{position:absolute; right:10px; bottom:10px; width:180px; border:1px solid rgba(255,255,255,.35); border-radius:6px; overflow:hidden; background:#000; z-index:4; display:none; cursor:pointer; touch-action:none; box-shadow:0 6px 20px rgba(0,0,0,.6)}
+  .mini canvas{display:block; width:100%; opacity:.8}
+  .mini div{position:absolute; border:1.5px solid #fff; background:rgba(255,255,255,.14); pointer-events:none; box-sizing:border-box}
+  .tick{cursor:ew-resize; pointer-events:auto; touch-action:none}
+  .tick.range{cursor:grab}
+  .note .cdot{width:12px; height:12px; border-radius:50%; border:1px solid rgba(255,255,255,.5); padding:0; flex:none; background:transparent}
+  .tabp.dragover{box-shadow:inset 2px 0 0 #fff}
+  select.closed{flex:none; max-width:150px; border-radius:999px; padding:2px 8px}
+  .notice{position:absolute; left:50%; top:10px; transform:translateX(-50%); z-index:5; display:none; align-items:center; gap:10px; padding:7px 8px 7px 14px; border-radius:999px;
+    background:rgba(30,30,30,.92); border:1px solid rgba(255,255,255,.3); color:#fff; white-space:nowrap; box-shadow:0 6px 20px rgba(0,0,0,.6)}
+  .notice .btn{padding:2px 10px}
+
+  /* ---------- small windows: nothing covers the player; the page scrolls instead ---------- */
+  html{overflow:auto}
+  body{min-height:660px}
+  /* the tool strip lies along the top of the player, so the picture gets the full width */
+  main{grid-template-columns:minmax(0,1fr) 340px; grid-template-rows:auto minmax(0,1fr)}
+  .tools{grid-column:1; grid-row:1; flex-direction:row; justify-content:center; padding:7px 12px; gap:8px; overflow:auto hidden; border-radius:999px; scrollbar-width:none}
+  .tools::-webkit-scrollbar{display:none}
+  .tools .btn{flex:none}
+  main > .monitor{grid-column:1; grid-row:2}
+  main > .right{grid-column:2; grid-row:1 / 3}
+  .monitor{grid-template-columns:minmax(0,1fr)}
+  .monitor > .phead{height:auto; min-height:40px; flex-wrap:wrap; row-gap:6px; padding-top:5px; padding-bottom:5px}
+  .monitor .opts{flex-wrap:wrap; row-gap:6px; justify-content:flex-end}
+  .mbar{row-gap:8px}
+  @media (max-width:1100px){ main{grid-template-columns:minmax(0,1fr) 290px} }
+  @media (max-width:860px){
+    body:not(.full){height:auto; min-height:100%; overflow:visible; grid-template-rows:auto auto auto}
+    body:not(.full) > header{height:auto; min-height:48px; flex-wrap:wrap; row-gap:6px; padding-top:6px; padding-bottom:6px; border-radius:26px}
+    body:not(.full) main{grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto}
+    body:not(.full) .monitor{grid-template-rows:auto max(260px,56vh) auto}
+    body:not(.full) main > .right{grid-column:1; grid-row:3; grid-template-rows:auto auto auto}
+    body:not(.full) #notes{max-height:60vh}
+    .hint{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Markup<small>by Rolxx</small></div>
+  <div class="file" id="fileName">No video loaded</div>
+  <div class="live" id="live" title="Which Claude chat your notes go to">Chat: checking…</div>
+  <button class="btn load" id="loadBtn">Open video or stills</button>
+  <span class="savechip" id="saveChip"></span>
+  <button class="btn sendall" id="sendAllBtn" title="Send the open notes of every tab, one saved round per file">Send all tabs</button>
+  <button class="btn send" id="sendBtn">Send to Claude →</button>
+  <input type="file" id="fileInput" accept="video/*,image/*" multiple hidden>
+</header>
+
+<main>
+  <div class="panel tools" id="tools">
+    <button class="btn" data-tool="select" title="Selection tool: move a mark, drag the frame (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2 4 7-3 1.5-4-7-5 4z" fill="currentColor"/></svg>Select</button>
+    <button class="btn" data-tool="pointer" title="Pointer mark (X)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>Pointer</button>
+    <button class="btn" data-tool="rect" title="Box (B)"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" fill="none" stroke="currentColor" stroke-width="2"/></svg>Square</button>
+    <button class="btn" data-tool="circle" title="Circle (C)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Circle</button>
+    <button class="btn" data-tool="line" title="Line (N)"><svg viewBox="0 0 24 24"><path d="M4 20L20 4" stroke="currentColor" stroke-width="2"/></svg>Line</button>
+    <button class="btn" data-tool="arrow" title="Arrow (A)"><svg viewBox="0 0 24 24"><path d="M4 20L18 6M10 5h9v9" fill="none" stroke="currentColor" stroke-width="2"/></svg>Arrow</button>
+    <button class="btn" data-tool="pen" title="Pen: freehand draw (D or P)"><svg viewBox="0 0 24 24"><path d="M3 17c3-8 5-8 7-3s4 5 6-1 3-6 5-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Draw</button>
+    <button class="btn" data-tool="text" title="Type tool (T)"><svg viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M8.5 20h7" fill="none" stroke="currentColor" stroke-width="2"/></svg>Text</button>
+  </div>
+
+  <section class="panel monitor">
+    <div class="phead">
+      <div class="tabs" id="tabs"></div> <select class="closed" id="closedSel" title="Tabs you closed. Their notes are saved" hidden></select><select class="ver" id="ver" title="Other rounds of this cut (Alt + ↑ / ↓)" hidden></select><span class="curfile" id="progName"></span>
+      <div class="opts">
+        <div class="group" id="colors"><span class="label">Colour</span></div>
+        <div class="group">
+          <button class="btn" id="undoBtn" title="Undo the last change to marks or notes in this tab (⌘Z). Redo: ⌘⇧Z">Undo</button>
+          <button class="btn" id="delBtn" title="Delete selected mark (Delete)">Delete</button>
+          <button class="btn" id="eyeBtn" title="Hide or show all marks (Shift + E). Hold E to hide them only while it is held">Hide marks</button>
+          <button class="btn" id="fsBtn" title="Full screen (F)">Full screen</button>
+        </div>
+      </div>
+    </div>
+    <div class="stageWrap" id="stageWrap">
+      <div class="drop" id="drop"><b>Drop a video or storyboard stills here</b>or click to open them</div>
+      <div class="notice" id="notice"><span id="noticeText"></span><button class="btn add" id="noticeOpen">Open</button><button class="btn" id="noticeX">Dismiss</button></div>
+      <span class="pix" id="pix" title="The picture pixel under the pointer"></span>
+      <div class="mini" id="mini" title="Where you are in the picture. Click or drag to move"><canvas id="miniC"></canvas><div id="miniV"></div></div>
+      <div class="pop" id="pop">
+        <div class="phd"><span class="pn" id="popN">1</span><span id="popAt">00:00:00:00</span><button class="x" id="popX" title="Close (Esc). Your marks stay.">×</button></div>
+        <textarea id="popText" placeholder="What should change here?"></textarea>
+        <div class="prow"><span>Enter saves · draw again to add marks</span><button class="btn add" id="popSave">Save</button></div>
+      </div>
+      <div class="stage" id="stage">
+        <video id="video" playsinline preload="auto"></video>
+        <img id="still" alt="" draggable="false">
+        <svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+      </div>
+    </div>
+    <div class="mbar">
+      <div class="tcNow" id="tcNow" title="Current time">00:00:00:00</div>
+      <div class="group zoom">
+        <button class="btn" id="zOut" title="Zoom out (−)">−</button>
+        <span class="zpct" id="zPct">100%</span>
+        <button class="btn" id="zIn" title="Zoom in (+)">+</button>
+        <button class="btn" id="zFit" title="Fit the whole frame (0)">Fit</button>
+        <button class="btn" id="zFill" title="Fill the window">Fill</button>
+        <button class="btn" id="zOne" title="Actual size: one picture pixel per screen pixel">1:1</button>
+      </div>
+      <div class="group transport">
+        <button class="tbtn" id="rewBtn" title="Back 5 seconds">−5s</button>
+        <button class="tbtn" id="pmBtn" title="Go to previous marker (↑)"><svg viewBox="0 0 24 24"><path d="M9 6v12l-7-6zM12 5h9v9l-4.5 5-4.5-5z"/></svg></button>
+        <button class="tbtn" id="prevBtn" title="Step back one frame (←)"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14l-9-7z"/></svg></button>
+        <button class="tbtn play" id="playBtn" title="Play / stop (Space)">▶</button>
+        <button class="tbtn" id="nextBtn" title="Step forward one frame (→)"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5v14l9-7z"/></svg></button>
+        <button class="tbtn" id="nmBtn" title="Go to next marker (↓)"><svg viewBox="0 0 24 24"><path d="M15 6v12l7-6zM3 5h9v9l-4.5 5L3 14z"/></svg></button>
+        <button class="tbtn" id="fwdBtn" title="Forward 5 seconds">+5s</button>
+        <button class="btn fsexit" id="fsExit" title="Leave full screen (Esc or F)">Exit full screen</button>
+        <button class="tbtn" id="inBtn" title="Start a note that covers a range here (I). Move to where it ends, then add the note">In</button>
+      </div>
+      <div class="group" id="speeds">
+        <span class="label">Speed</span>
+        <button class="btn sp" data-sp="0.5">0.5×</button>
+        <button class="btn sp" data-sp="1">1×</button>
+        <button class="btn sp" data-sp="1.5">1.5×</button>
+        <button class="btn sp" data-sp="2">2×</button>
+      </div>
+      <div class="group">
+        <span class="label">fps</span>
+        <select id="fps"><option>24</option><option selected>25</option><option>30</option><option>50</option><option>60</option></select>
+      </div>
+      <div class="tcDur" id="tcDur" title="Duration">00:00:00:00</div>
+    </div>
+  </section>
+
+  <div class="right">
+    <section class="panel composer">
+      <div class="phead"><div class="tab">Comment</div><span class="hint at" id="at">At 00:00:00:00 · no marks yet</span></div>
+      <div class="body">
+        <textarea id="text" placeholder="Mark the frame, then type what should change…  (paste a picture to attach it)"></textarea>
+        <div class="pics" id="draftPics"></div>
+        <button class="btn add" id="addBtn">Add marker note <kbd>⌘↵</kbd></button>
+      </div>
+    </section>
+    <button class="btn whole" id="wholeBtn">Whole-video changes</button>
+    <section class="panel list">
+      <div class="phead"><div class="tab">Markers</div><span class="hint" id="count">0</span></div>
+        <div class="filters" id="filters"><button class="btn on" data-f="all">All</button><button class="btn" data-f="open">Open</button><button class="btn" data-f="done">Done</button><button class="btn" id="copyBtn" title="Copy this tab's open notes as text, without sending">Copy notes</button><button class="btn" id="saveCopyBtn" title="Save this file's notes, with a picture of every marked frame, as one read-only page you can keep or send">Save copy</button></div>
+      <div id="notes"></div>
+    </section>
+  </div>
+</main>
+
+<section class="panel timeline">
+  <div class="phead"><div class="tab">Timeline: <span id="seqName">no video</span></div><span class="hint">Space play · ← → frame · ↑ ↓ marker · M comment · K stop · L faster · J slower</span></div>
+  <div class="tl">
+    <div class="tlhead"><div class="tltc" id="tlTc">00:00:00:00</div><div class="trk"><b>V1</b></div></div>
+    <div class="tlbody" id="track">
+      <div class="ruler" id="ruler"></div>
+      <div class="lane"><div class="clip" id="clip"><span id="clipName"></span></div></div>
+      <div class="ph" id="fill"></div>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast"></div>
+<div class="modal" id="modal">
+  <div class="card">
+    <h3 id="mTitle">Sent!</h3>
+    <p id="mBody"></p>
+    <textarea id="mText" readonly></textarea>
+    <div class="row">
+      <button class="btn" id="mClose">Close</button>
+      <button class="btn add" id="mCopy">Copy for Claude</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="pModal"><div class="card"><img id="pImg" alt=""><div class="row"><button class="btn" id="pClose">Close</button></div></div></div>
+<div class="modal" id="cModal">
+  <div class="card">
+    <h3>Which chat gets these notes?</h3>
+    <p>This review was opened by hand, so it is not tied to a chat. Pick the Claude chat that is waiting for it.</p>
+    <div class="chats" id="cList"></div>
+    <div class="row">
+      <button class="btn" id="cCancel">Cancel</button>
+      <button class="btn" id="cNone">No chat: copy the notes</button>
+    </div>
+  </div>
+</div>
+<div class="modal" id="oModal">
+  <div class="card">
+    <h3>Whole-video changes</h3>
+    <p>Notes that apply to the whole video, not one frame: pacing, music, colour, captions, overall feel.</p>
+    <textarea id="oText" placeholder="For example: the music is too loud throughout, and all titles should stay on a little longer…"></textarea>
+    <div class="row">
+      <button class="btn" id="oCancel">Cancel</button>
+      <button class="btn add" id="oSave">Save <kbd>⌘↵</kbd></button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const realVideo = $('video'), still = $('still');
+let video = realVideo;                    // the thing under review: the <video>, or a deck of stills that answers like one
+const svg = $('svg'), stage = $('stage'), stageWrap = $('stageWrap');
+const COLORS = ['#FF4B3E','#FFD23F','#3DD6F5','#7CF29C','#FF6B9D','#FFFFFF','#111111'];
+const NEAR = 0.2;                       // seconds either side of a note where its marks show
+const AFTER = 0.4;                      // a note's marks stay this long after its frame (or its range's end)
+const S = {
+  tool:'arrow', color:COLORS[0], fps:25, name:'', loaded:false,
+  marks:[], notes:[], overall:'', z:1, tx:0, ty:0, popId:null, draftT:0, sel:null, drag:null, seq:1, curNote:null,
+  atts:[], inT:null, filter:'all', hide:false, peek:false, overallReply:''
+};
+const isOpen = n => n.status !== 'done';
+const noteOf = m => m.note === null ? null : S.notes.find(n => n.id === m.note);
+// Undo history, one per tab: the tab's notes and marks as they were before each change (⌘Z back, ⌘⇧Z forward).
+const snapOf = () => JSON.stringify({ notes:S.notes, marks:S.marks.map(m => { const c = Object.assign({}, m); delete c.editing; return c; }), overall:S.overall, draftT:S.draftT });
+function mark(){
+  if(!cur) return; const h = cur.hist = cur.hist || [], s = snapOf();
+  if(h[h.length - 1] !== s){ h.push(s); if(h.length > 40) h.shift(); }
+  cur.redo = [];
+}
+function putBack(s){
+  const o = JSON.parse(s); S.notes = o.notes; S.marks = o.marks; S.overall = o.overall; S.draftT = o.draftT; S.sel = null; S.drag = null;
+  S.popId = null; $('pop').style.display = 'none'; if(cur) cur.sent = false; renderAll();
+}
+function undo(){
+  const h = cur && cur.hist, now = snapOf(); if(!h) return toast('Nothing to undo');
+  while(h.length && h[h.length - 1] === now) h.pop();
+  if(!h.length) return toast('Nothing to undo');
+  (cur.redo = cur.redo || []).push(now); putBack(h.pop()); toast('Undone');
+}
+function redo(){
+  const r = cur && cur.redo; if(!r || !r.length) return toast('Nothing to redo');
+  (cur.hist = cur.hist || []).push(snapOf()); putBack(r.pop()); toast('Redone');
+}
+const tcN = n => n.t2 != null ? tc(n.t) + ' → ' + tc(n.t2) : tc(n.t);
+
+/* ---------- helpers ---------- */
+const uid = () => 'm' + (S.seq++);
+const fps = () => video.deck ? 1 : S.fps;   // a deck of stills: one still per step
+const snap = t => Math.round(t * fps()) / fps();
+function tc(t){
+  if(video.cells) return 'Storyboard';
+  if(video.deck) return 'Board ' + (Math.min(video.duration - 1, Math.max(0, Math.round(t))) + 1);
+  const f = Math.round(t * fps()), ff = f % fps(), s = Math.floor(f / fps());
+  const p = n => String(n).padStart(2,'0');
+  return `${p(Math.floor(s/3600))}:${p(Math.floor(s/60)%60)}:${p(s%60)}:${p(ff)}`;
+}
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display='none',2200); }
+const draftMarks = () => S.marks.filter(m => m.note === null);
+const noteMarks = id => S.marks.filter(m => m.note === id);
+// On a one-page storyboard: the boards a note's marks sit on (each mark by its middle; nearest board if between two).
+function markBox(m){
+  const xs = m.pts && m.pts.length ? m.pts.map(p => p[0]) : [m.x1, m.x2], ys = m.pts && m.pts.length ? m.pts.map(p => p[1]) : [m.y1, m.y2];
+  return { x1:Math.min(...xs), y1:Math.min(...ys), x2:Math.max(...xs), y2:Math.max(...ys) };
+}
+function noteCells(note){
+  const cells = video.cells; if(!cells) return [];
+  const hit = new Set();
+  noteMarks(note.id).forEach(m => {
+    const b = markBox(m), px = (b.x1 + b.x2) / 2, py = (b.y1 + b.y2) / 2; let best = null, bd = Infinity;
+    cells.forEach(c => { const dx = Math.max(c.x - px, 0, px - c.x - c.w), dy = Math.max(c.y - py, 0, py - c.y - c.h), d = dx*dx + dy*dy; if(d < bd){ bd = d; best = c; } });
+    if(best) hit.add(best);
+  });
+  return [...hit].sort((a, b) => a.n - b.n);
+}
+const boardName = n => video.cells ? (noteCells(n).map(c => `Board ${c.n} · ${c.name}`).join(' + ') || 'whole storyboard') : video.items[n.t].name;
+const NAMES = {pointer:'pointer', rect:'square', circle:'circle', line:'line', arrow:'arrow', pen:'drawing', text:'text'};
+function markSummary(ms){
+  const c = {}; ms.forEach(m => c[NAMES[m.type]] = (c[NAMES[m.type]]||0)+1);
+  return Object.entries(c).map(([k,v]) => `${v} ${k}${v>1?'s':''}`).join(', ');
+}
+
+/* ---------- loading ---------- */
+/* ---------- tabs: several cuts or storyboards open at once, each with its own notes ---------- */
+const tabs = []; let cur = null;
+function stash(){                          // keep the open tab's work before leaving it
+  if(!cur) return;
+  Object.assign(cur, { marks:S.marks, notes:S.notes, overall:S.overall, draftT:S.draftT, curNote:S.curNote, z:S.z, tx:S.tx, ty:S.ty,
+    t:video.currentTime || 0, text:$('text').value, atts:S.atts, overallReply:S.overallReply });
+}
+function showEmpty(){
+  cur = null; realVideo.pause(); realVideo.removeAttribute('src'); realVideo.load(); video = realVideo;
+  Object.assign(S, { name:'', loaded:false, marks:[], notes:[], overall:'', sel:null, curNote:null, popId:null, drag:null, z:1, tx:0, ty:0, draftT:0, atts:[], inT:null, overallReply:'' });
+  $('pop').style.display = 'none'; $('text').value = ''; stage.style.display = 'none'; $('drop').style.display = ''; $('pix').textContent = '';
+  $('fileName').textContent = 'No video loaded'; $('seqName').textContent = 'no video'; $('progName').textContent = '';
+  $('clip').style.display = 'none'; $('ruler').innerHTML = '';
+  renderAll();
+}
+function activate(tab){
+  if(tab === cur) return;
+  stash(); if(cur && cur.ready) persist(cur, JSON.stringify(tabState(cur)));      // the tab being left keeps its latest work
+  cur = tab; $('pix').textContent = '';      // the readout belongs to the picture that was under the pointer
+  Object.assign(S, { name:tab.name, marks:tab.marks, notes:tab.notes, overall:tab.overall, draftT:tab.draftT, curNote:tab.curNote,
+    z:tab.z, tx:tab.tx, ty:tab.ty, sel:null, popId:null, drag:null, atts:tab.atts || [], inT:null, overallReply:tab.overallReply || '' });
+  $('pop').style.display = 'none'; $('text').value = $('popText').value = tab.text;
+  $('fileName').textContent = $('seqName').textContent = $('clipName').textContent = tab.name; $('progName').textContent = '';
+  $('clip').style.display = 'flex';
+  realVideo.pause();
+  if(tab.deck){
+    realVideo.removeAttribute('src'); realVideo.load();
+    video = tab.deck; S.loaded = true; $('drop').style.display = 'none'; stage.style.display = 'block';
+    realVideo.style.display = 'none'; still.style.display = 'block';
+    tab.deck.go(tab.t);
+  } else {                                 // loadedmetadata finishes the switch and goes back to tab.t
+    video = realVideo; S.loaded = false; still.style.display = 'none'; realVideo.style.display = 'block';
+    realVideo.src = tab.url;
+  }
+  renderAll(); checkLive(); findVersions(tab); pollReplies();
+}
+// Notes Claude left with a file (inbox/<file>.notes.json, the same shape as a saved round's notes.json) are on the
+// timeline when it opens: the quality check's findings, or notes still open from an earlier round.
+const given = new Map();
+const TYPES = Object.fromEntries(Object.entries(NAMES).flatMap(([k, v]) => [[k, k], [v, k]]));
+function takeGiven(tab){
+  const cells = tab.deck && tab.deck.cells, names = cells ? cells.map(c => c.name) : tab.deck ? tab.deck.items.map(i => i.name) : [tab.name], num = v => Number(v) || 0;
+  names.forEach((name, i) => {
+    const g = given.get(name); if(!g) return;
+    given.delete(name); tab.given = true;
+    if(g.overall) tab.overall = [tab.overall, String(g.overall)].filter(Boolean).join('\n');
+    (Array.isArray(g.notes) ? g.notes : []).forEach(n => {
+      const at = tab.deck ? names.indexOf(n.file) : -1;
+      const cell = cells && cells[at < 0 ? i : at], hasMarks = Array.isArray(n.marks) && n.marks.length;
+      const X = v => cell ? cell.x + num(v) * cell.k : num(v), Y = v => cell ? cell.y + num(v) * cell.k : num(v);
+      const note = { id:uid(), t: cells ? 0 : tab.deck ? (at < 0 ? i : at) : Math.max(0, Math.round(num(n.t) * S.fps) / S.fps), text:(cell && !hasMarks ? `[Board ${cell.n}] ` : '') + String(n.text || '(see marks)'), by:'Claude' };
+      tab.notes.push(note);
+      (Array.isArray(n.marks) ? n.marks : []).forEach(m => {
+        const type = TYPES[m.type]; if(!type || (type === 'pen' && !(m.pts && m.pts.length))) return;
+        tab.marks.push({ id:uid(), type, color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : COLORS[0], x1:X(m.x1), y1:Y(m.y1), x2:X(m.x2), y2:Y(m.y2),
+          text:String(m.text || ''), pts: type === 'pen' ? m.pts.map(p => [X(p[0]), Y(p[1])]) : undefined, note:note.id });
+      });
+    });
+  });
+  tab.notes.sort((a, b) => a.t - b.t);
+}
+// Saved work: everything a tab holds is kept as the reviewer goes (by the saver on this computer, in the browser on the
+// published page), under the file's name, and comes back when that file is opened again or the page reloads.
+const hasWork = st => !!(st && st.v && ((st.notes && st.notes.length) || (st.marks && st.marks.length) || st.overall || st.text || (st.atts && st.atts.length)));
+async function loadState(name){
+  try{
+    if(LOCAL){ const j = await (await fetch('state?file=' + encodeURIComponent(name), { cache:'no-store' })).json(); return j && j.v ? j : null; }
+    const raw = localStorage.getItem('markup:state:' + name); return raw ? JSON.parse(raw) : null;
+  }catch(_){ return null; }
+}
+function applyState(tab, st){
+  Object.assign(tab, { notes:st.notes || [], marks:st.marks || [], overall:st.overall || '', text:st.text || '', atts:st.atts || [],
+    draftT:st.draftT || 0, z:st.z || 1, tx:st.tx || 0, ty:st.ty || 0, t:st.t || 0, given:!!st.given, curNote:null });
+  S.seq = Math.max(S.seq, st.seq || 1);
+}
+function tabState(tab){
+  const live = tab === cur, src = live ? S : tab;
+  return { v:1, name:tab.name, seq:S.seq, notes:src.notes, marks:src.marks.map(m => { const c = Object.assign({}, m); delete c.editing; return c; }),
+    overall:src.overall, text: live ? $('text').value : tab.text, atts:src.atts || [], draftT:src.draftT, given:!!tab.given,
+    z:src.z, tx:src.tx, ty:src.ty, t: live ? (video.paused ? video.currentTime || 0 : tab.t || 0) : tab.t };
+}
+let saveT = null, saveBad = false;
+function chip(text, bad){ const c = $('saveChip'); c.textContent = text; c.className = 'savechip' + (bad ? ' bad' : ''); clearTimeout(chip.h); if(text === 'Saved') chip.h = setTimeout(() => { if(c.textContent === 'Saved') c.textContent = ''; }, 1500); }
+function saveSoon(){ if(cur && cur.ready && !saveT) saveT = setTimeout(doSave, 600); }
+async function doSave(){
+  saveT = null; const tab = cur; if(!tab || !tab.ready) return;
+  return persist(tab, JSON.stringify(tabState(tab)));
+}
+function notSaved(){
+  const c = $('saveChip'); clearTimeout(chip.h);
+  c.textContent = LOCAL ? 'Not saved: the saver is not answering. Click to copy your notes' : 'Not saved: this browser will not keep notes. Click to copy them';
+  c.className = 'savechip bad';
+}
+$('saveChip').onclick = () => { if(!saveBad || !S.loaded) return; navigator.clipboard.writeText(notesText('', '')).then(() => toast('Notes copied. Paste them somewhere safe'), () => toast('Could not copy here: use Copy notes')); };
+async function persist(tab, body){
+  if(body === tab.lastSaved) return;
+  if(!LOCAL && body === tab.failed) return;                  // the same unsaved work: the status already says so
+  const place = b => b.replace(/"z":[^,]+,"tx":[^,]+,"ty":[^,]+,"t":[^}]+}$/, '}');
+  const quiet = tab.lastSaved && place(body) === place(tab.lastSaved);      // only the zoom or the moment changed: no chip
+  try{
+    if(!quiet && !saveBad) chip('Saving…');
+    if(LOCAL){ const r = await fetch('state?file=' + encodeURIComponent(tab.name), { method:'POST', headers:{'Content-Type':'application/json'}, body }); if(!r.ok) throw 0; }
+    else { localStorage.setItem('markup:state:' + tab.name, body); if(localStorage.getItem('markup:state:' + tab.name) !== body) throw 0; }
+    tab.lastSaved = body; tab.failed = null; if(saveBad || !quiet) chip('Saved'); saveBad = false;
+  }catch(_){
+    // A save that did not go is never hidden: the status stays up, saying so, until a save works, and a click on it
+    // copies the notes. It is tried again quietly (the saver: every few seconds; the browser's own storage: with the next change).
+    saveBad = true; tab.failed = body; notSaved();
+    if(LOCAL) setTimeout(() => { if(!saveT) saveT = setTimeout(doSave, 0); }, 4000);
+  }
+}
+function saveNow(){                        // leaving or hiding the page: send what is pending at once
+  const tab = cur; if(!tab || !tab.ready) return;
+  const body = JSON.stringify(tabState(tab)); if(body === tab.lastSaved) return;
+  try{
+    if(LOCAL) navigator.sendBeacon('state?file=' + encodeURIComponent(tab.name), new Blob([body], { type:'application/json' }));
+    else localStorage.setItem('markup:state:' + tab.name, body);
+    tab.lastSaved = body;
+  }catch(_){}
+}
+window.addEventListener('pagehide', saveNow);
+document.addEventListener('visibilitychange', () => { if(document.hidden) saveNow(); });
+async function addTab(tab){
+  Object.assign(tab, { id:uid(), marks:[], notes:[], overall:'', draftT:0, curNote:null, z:1, tx:0, ty:0, t:0, text:'', atts:[], sent:false, armed:false, ready:false });
+  const st = await loadState(tab.name);
+  if(pending && pending.name === tab.name){ tab.notes = pending.notes || []; tab.marks = pending.marks || []; tab.overall = pending.overall || ''; S.seq = Math.max(S.seq, pending.seq || 1); pending = null; }
+  else if(hasWork(st)){ applyState(tab, st); tab.restored = true; }
+  if(!tab.restored) takeGiven(tab);
+  tab.ready = true; tabs.push(tab); activate(tab);
+  if(tab.restored) toast('Your saved notes for this file are back');
+}
+// Closing a tab deletes nothing: its notes stay saved, and the tab waits in "Closed tabs" to be reopened (until the
+// page is reloaded; after that, opening the file again brings its notes back).
+const closed = [];
+function closeTab(tab){
+  if(tab === cur){ stash(); persist(tab, JSON.stringify(tabState(tab))); }
+  const i = tabs.indexOf(tab); tabs.splice(i, 1); closed.push(tab);
+  toast((tab.notes.some(isOpen) && !tab.sent ? 'Closed with unsent notes: they are saved. ' : 'Closed. ') + 'Reopen it from "Closed tabs"');
+  if(tab !== cur){ renderTabs(); if(noteScope === 'all') renderNotes(); return; }
+  cur = null;                              // a closed tab has nothing to keep
+  tabs.length ? activate(tabs[Math.min(i, tabs.length - 1)]) : showEmpty();
+}
+let dragTab = null;
+$('closedSel').onchange = e => { const k = e.target.value; if(k === '') return; const t = closed.splice(+k, 1)[0]; if(t){ tabs.push(t); activate(t); } };
+function renderTabs(){
+  const box = $('tabs'); box.innerHTML = '';
+  tabs.forEach(tab => {
+    const b = document.createElement('button'); b.className = 'tabp' + (tab === cur ? ' on' : ''); b.title = tab.name;
+    const n = (tab === cur ? S.notes : tab.notes).filter(isOpen).length;
+    const name = document.createElement('span'); name.textContent = tab.name; b.appendChild(name);
+    if(n){ const c = document.createElement('b'); c.textContent = n; c.title = n + (n === 1 ? ' open note' : ' open notes'); b.appendChild(c); }
+    const x = document.createElement('i'); x.textContent = '×'; x.title = 'Close this tab';
+    x.addEventListener('click', e => { e.stopPropagation(); closeTab(tab); });
+    b.appendChild(x); b.addEventListener('click', () => activate(tab)); box.appendChild(b);
+    b.draggable = true;                    // drag a tab along the row to reorder it
+    b.addEventListener('dragstart', e => { dragTab = tab; e.dataTransfer.effectAllowed = 'move'; try{ e.dataTransfer.setData('text/plain', tab.name); }catch(_){} });
+    b.addEventListener('dragover', e => { if(dragTab && dragTab !== tab){ e.preventDefault(); e.stopPropagation(); b.classList.add('dragover'); } });
+    b.addEventListener('dragleave', () => b.classList.remove('dragover'));
+    b.addEventListener('drop', e => { if(!dragTab || dragTab === tab) return; e.preventDefault(); e.stopPropagation();
+      tabs.splice(tabs.indexOf(dragTab), 1); tabs.splice(tabs.indexOf(tab), 0, dragTab); dragTab = null; renderTabs(); });
+    b.addEventListener('dragend', () => { dragTab = null; });
+  });
+  const cs = $('closedSel'); cs.hidden = !closed.length; cs.innerHTML = '';
+  if(closed.length){
+    const o = document.createElement('option'); o.textContent = `Closed tabs (${closed.length})`; o.value = ''; cs.appendChild(o);
+    closed.forEach((t, k) => { const p = document.createElement('option'); p.value = k; p.textContent = 'Reopen ' + t.name; cs.appendChild(p); });
+  }
+  if(tabs.length){
+    const add = document.createElement('button'); add.className = 'tabp add'; add.textContent = '+'; add.title = 'Open another video or storyboard in a new tab';
+    add.addEventListener('click', () => $('fileInput').click()); box.appendChild(add);
+  }
+  const vs = cur && cur.versions, sel = $('ver');
+  sel.hidden = !(vs && vs.length > 1);
+  if(!sel.hidden){
+    sel.innerHTML = '';
+    vs.forEach((v, i) => { const o = document.createElement('option'); o.value = v.name; o.textContent = v.round + (i === vs.length - 1 ? ' · latest' : ''); o.selected = v.name === vkey(cur); sel.appendChild(o); });
+  }
+  const many = tabs.filter(t => (t === cur ? S.notes : t.notes).some(isOpen) || (t === cur ? S.overall : t.overall)).length > 1;
+  $('sendAllBtn').style.display = many ? 'inline-flex' : 'none';
+}
+/* ---------- rounds of one cut: the Version list ---------- */
+// part2_r06.mp4 and part2_r07.mp4 in inbox/ are rounds of the same cut. The list opens another round in the same tab,
+// at the same zoom and moment when the two are the same length. Notes stay with the round they were written on.
+async function fetchGiven(name){
+  try{ const g = await fetch('inbox/' + encodeURIComponent(name + '.notes.json')); if(g.ok) given.set(name, await g.json()); }catch(_){}
+}
+const vkey = tab => tab.deck ? tab.first : tab.name;      // the file a tab's rounds are found by (a storyboard: its first picture)
+async function getVersions(tab){
+  try{ const v = await (await fetch('versions?name=' + encodeURIComponent(vkey(tab)), { cache:'no-store' })).json(); return Array.isArray(v) ? v : []; }catch(_){ return null; }
+}
+async function getBeats(tab){
+  if(tab.deck){ tab.beats = null; return; }
+  try{ const b = await fetch('inbox/' + encodeURIComponent(tab.name + '.beats.json')); tab.beats = b.ok ? await b.json() : null; }catch(_){ tab.beats = null; }
+}
+async function findVersions(tab){
+  if(!LOCAL || !tab.inbox || tab.versions) return;
+  tab.versions = [];
+  tab.versions = (await getVersions(tab)) || [];
+  await getBeats(tab);
+  if(tab === cur){ renderTabs(); renderTicks(); }
+}
+async function inboxFile(name){ const r = await fetch('inbox/' + encodeURIComponent(name)); if(!r.ok) throw 0; const b = await r.blob(); return new File([b], name, { type:b.type }); }
+async function switchVersion(name){
+  const tab = cur, v = tab && (tab.versions || []).find(x => x.name === name); if(!tab || !name || name === vkey(tab)) return;
+  if(draftMarks().length || $('text').value.trim()) commitNote(true);
+  stash(); clearTimeout(saveT); await doSave();
+  const keep = { z:tab.z, tx:tab.tx, ty:tab.ty, t:tab.t, dur:realVideo.duration || 0 };
+  let made;
+  try{
+    if(tab.deck){ const files = []; for(const f of (v && v.names) || [name]){ files.push(await inboxFile(f)); await fetchGiven(f); } made = await buildDeck(files); if(!made) throw 0; }
+    else made = { name, url:URL.createObjectURL(await inboxFile(name)) };
+  }catch(_){ renderTabs(); return toast('Could not open ' + name); }
+  const st = await loadState(made.name); if(!hasWork(st) && !tab.deck) await fetchGiven(name);
+  if(tab.url) URL.revokeObjectURL(tab.url);
+  Object.assign(tab, made, { notes:[], marks:[], overall:'', text:'', atts:[], draftT:0, curNote:null, given:false, restored:false,
+    lastSaved:null, sent:false, overallReply:'', beats:undefined, hist:[], redo:[] });
+  if(hasWork(st)) applyState(tab, st); else takeGiven(tab);
+  if(tab.deck) Object.assign(tab, { z:keep.z, tx:keep.tx, ty:keep.ty, t:0 });
+  else Object.assign(tab, { z:keep.z, tx:keep.tx, ty:keep.ty, t:keep.t, keepDur:keep.dur });
+  const vs = tab.versions; tab.versions = null; cur = null; activate(tab); tab.versions = vs;
+  await getBeats(tab); hideNotice();
+  if(tab === cur){ renderTabs(); renderTicks(); }
+}
+// A new round put in inbox/ while the page is open: the page notices within a few seconds and offers it. It never
+// switches by itself, so a note being written is never interrupted.
+let noticeFor = null;
+function hideNotice(){ $('notice').style.display = 'none'; noticeFor = null; }
+$('noticeX').onclick = hideNotice;
+$('noticeOpen').onclick = () => { const n = noticeFor; hideNotice(); if(n && n.tab === cur) switchVersion(n.name); else if(n && tabs.includes(n.tab)){ activate(n.tab); setTimeout(() => switchVersion(n.name), 600); } };
+async function watchRounds(){
+  const tab = cur; if(!LOCAL || !tab || !tab.inbox || !tab.versions) return;
+  const now = await getVersions(tab); if(!now || tab !== cur) return;
+  const had = new Set(tab.versions.map(v => v.name)), fresh = now.filter(v => !had.has(v.name));
+  tab.versions = now; if(!fresh.length) return;
+  renderTabs();
+  const newest = now[now.length - 1];
+  if(fresh.includes(newest) && newest.name !== vkey(tab)){ noticeFor = { tab, name:newest.name }; $('noticeText').textContent = 'New round: ' + newest.round + ' of ' + tab.name; $('notice').style.display = 'flex'; }
+}
+if(/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) setInterval(watchRounds, 6000);
+function stepVersion(dir){
+  const vs = cur && cur.versions; if(!vs || vs.length < 2) return;
+  const i = vs.findIndex(v => v.name === vkey(cur)), to = vs[i + dir]; if(to) switchVersion(to.name); else toast(dir > 0 ? 'This is the latest round' : 'This is the first round');
+}
+$('ver').onchange = e => switchVersion(e.target.value);
+function moveTab(dir, carry){
+  const i = tabs.indexOf(cur), j = i + dir; if(i < 0 || j < 0 || j >= tabs.length) return;
+  if(carry){ tabs.splice(i, 1); tabs.splice(j, 0, cur); renderTabs(); } else activate(tabs[j]);
+}
+function loadFile(file){
+  if(!file) return;
+  addTab({ kind:'video', name:file.name || 'video', url:URL.createObjectURL(file), chat:file.chat || '', inbox:!!file.inbox });
+}
+// Storyboard stills: a deck that answers like the video does (currentTime = which still), so marks, notes,
+// the timeline and Send to Claude all work the same. Each still is one step; nothing plays.
+async function loadStills(files){
+  const made = await buildDeck(files); if(!made) return;
+  addTab(Object.assign({ kind:'stills', chat:(files[0] && files[0].chat) || '', inbox:!!(files[0] && files[0].inbox) }, made));
+}
+async function buildDeck(files){
+  files = [...files].sort((a,b) => a.name.localeCompare(b.name, undefined, { numeric:true }));
+  const first = files[0] ? files[0].name : '';
+  const items = [];
+  for(const f of files){
+    const img = new Image(); img.src = URL.createObjectURL(f);
+    try{ await img.decode(); items.push({ name:f.name, img }); }catch(_){}
+  }
+  if(!items.length){ toast('Those files could not be opened as pictures'); return null; }
+  // Several stills are laid out on ONE page, in name order, each under its number and name, so the whole
+  // storyboard is read and marked in one place. A note belongs to the board(s) its marks sit on.
+  let cells = null;
+  if(items.length > 1){
+    const n = items.length, cols = n <= 3 ? n : Math.min(6, Math.ceil(Math.sqrt(n))), rows = Math.ceil(n / cols);
+    const cw = Math.min(1920, Math.max(...items.map(x => x.img.naturalWidth)), Math.floor(9000 / cols));
+    const gap = Math.round(cw * 0.05), head = Math.round(cw * 0.06);
+    const ch = Math.max(...items.map(x => Math.round(x.img.naturalHeight * Math.min(1, cw / x.img.naturalWidth))));
+    const c = document.createElement('canvas'); c.width = cols * cw + (cols + 1) * gap; c.height = rows * (ch + head) + (rows + 1) * gap;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.textBaseline = 'middle';
+    cells = items.map((x, j) => {
+      const k = Math.min(1, cw / x.img.naturalWidth), w = Math.round(x.img.naturalWidth * k), h = Math.round(x.img.naturalHeight * k);
+      const cx = gap + (j % cols) * (cw + gap), cy = gap + Math.floor(j / cols) * (ch + head + gap);
+      ctx.fillStyle = '#fff'; ctx.font = `700 ${head * 0.62}px Arial,Helvetica,sans-serif`; ctx.fillText(String(j + 1), cx, cy + head / 2);
+      ctx.fillStyle = '#9a9a9a'; ctx.font = `${head * 0.42}px Arial,Helvetica,sans-serif`; ctx.fillText(x.name, cx + head * 0.9 + String(j + 1).length * head * 0.2, cy + head / 2, cw - head * 1.5);
+      ctx.drawImage(x.img, cx, cy + head, w, h);
+      return { name:x.name, n:j + 1, x:cx, y:cy + head, w, h, k, top:cy };
+    });
+    const url = URL.createObjectURL(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)));
+    const count = items.length;
+    items.length = 0; items.push({ name:`${first} and ${count - 1} more`, img:{ src:url, naturalWidth:c.width, naturalHeight:c.height }, canvas:c });
+  }
+  let i = 0;
+  const fire = type => realVideo.dispatchEvent(new Event(type));
+  const clamp = v => Math.max(0, Math.min(items.length - 1, Math.round(v || 0)));
+  const show = () => { still.src = items[i].img.src; svg.setAttribute('viewBox', `0 0 ${deck.videoWidth} ${deck.videoHeight}`); fit(); };
+  const deck = {
+    deck:true, items, cells, paused:true, playbackRate:1, readyState:4,
+    get currentTime(){ return i; },
+    set currentTime(v){ const n = clamp(v); if(n !== i){ i = n; show(); } fire('seeked'); },
+    go(v){ i = clamp(v); show(); fire('seeked'); },
+    get duration(){ return items.length; },
+    get videoWidth(){ return items[i].img.naturalWidth; }, get videoHeight(){ return items[i].img.naturalHeight; },
+    get frame(){ return items[i].canvas || items[i].img; }, get label(){ return items[i].name; },
+    play(){ toast(cells ? 'A storyboard does not play: zoom and drag to move around the page' : 'A still does not play'); return Promise.resolve(); }, pause(){},
+    addEventListener:(t,f) => realVideo.addEventListener(t,f), removeEventListener:(t,f) => realVideo.removeEventListener(t,f)
+  };
+  return { name: items[0].name, deck, first };
+}
+// Every video opens in its own tab; pictures opened together are one storyboard tab.
+function loadFiles(list){
+  const files = [...(list || [])]; if(!files.length) return;
+  const vids = files.filter(f => f.type.startsWith('video/')), pics = files.filter(f => f.type.startsWith('image/'));
+  if(!vids.length && !pics.length) return toast('Open a video, or one or more pictures');
+  vids.forEach(loadFile); if(pics.length) loadStills(pics);
+}
+window.loadFiles = loadFiles;
+window.loadFile = loadFile;
+video.addEventListener('loadedmetadata', () => {
+  S.loaded = true;
+  $('drop').style.display = 'none'; stage.style.display = 'block';
+  svg.setAttribute('viewBox', `0 0 ${video.videoWidth} ${video.videoHeight}`);
+  fit(); renderAll();
+  if(cur && cur.keepDur != null){        // another round of the same cut: keep the moment only when the two are timed the same
+    if(Math.abs((realVideo.duration || 0) - cur.keepDur) > 1 / S.fps + 0.02){ cur.t = 0; toast('This round is a different length, so it starts from the beginning'); }
+    delete cur.keepDur;
+  }
+  if(cur && !cur.deck && cur.t) realVideo.currentTime = Math.min(cur.t, realVideo.duration || cur.t);
+});
+function fit(){
+  if(!S.loaded) return;
+  const W = stageWrap.clientWidth, H = stageWrap.clientHeight, ar = video.videoWidth / video.videoHeight;
+  let w = W, h = W / ar; if(h > H){ h = H; w = H * ar; }
+  stage.style.width = w + 'px'; stage.style.height = h + 'px';
+  applyZoom();
+}
+/* ---------- zoom and pan ---------- */
+function applyZoom(){
+  const lim = (size, room) => Math.max(0, (size * S.z - room) / 2);
+  const mx = lim(stage.offsetWidth, stageWrap.clientWidth), my = lim(stage.offsetHeight, stageWrap.clientHeight);
+  S.tx = Math.max(-mx, Math.min(mx, S.tx)); S.ty = Math.max(-my, Math.min(my, S.ty));
+  stage.style.transform = `translate(${S.tx}px,${S.ty}px) scale(${S.z})`;
+  $('zPct').textContent = Math.round(S.z * 100) + '%';
+  if(S.popId) placePop();
+  saveSoon(); placeMini();
+}
+// A small map of the whole picture, shown once you are zoomed in past the window: the white frame is what you see.
+function miniBox(){
+  const w = stage.offsetWidth * S.z, h = stage.offsetHeight * S.z, W = stageWrap.clientWidth, H = stageWrap.clientHeight;
+  const fw = Math.min(1, W / w), fh = Math.min(1, H / h);
+  return { w, h, fw, fh, fx: 0.5 - S.tx / w - fw / 2, fy: 0.5 - S.ty / h - fh / 2 };
+}
+function placeMini(){
+  const mini = $('mini'); if(!S.loaded){ mini.style.display = 'none'; return; }
+  const b = miniBox(), on = b.fw < 0.98 || b.fh < 0.98;
+  if(on && mini.style.display !== 'block'){ mini.style.display = 'block'; drawMini(); }
+  if(!on){ mini.style.display = 'none'; return; }
+  const v = $('miniV').style; v.left = Math.max(0, b.fx) * 100 + '%'; v.top = Math.max(0, b.fy) * 100 + '%'; v.width = b.fw * 100 + '%'; v.height = b.fh * 100 + '%';
+}
+function drawMini(){
+  if(!S.loaded || $('mini').style.display !== 'block') return;
+  const c = $('miniC'); c.width = 360; c.height = Math.max(1, Math.round(360 * video.videoHeight / video.videoWidth));
+  try{ c.getContext('2d').drawImage(video.frame || video, 0, 0, c.width, c.height); }catch(_){}
+}
+(function(){
+  const mini = $('mini');
+  const go = e => { const r = mini.getBoundingClientRect(), b = miniBox();
+    S.tx = (0.5 - (e.clientX - r.left) / r.width) * b.w; S.ty = (0.5 - (e.clientY - r.top) / r.height) * b.h; applyZoom(); };
+  mini.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); mini.setPointerCapture(e.pointerId); mini.dragging = true; go(e); }, true);
+  mini.addEventListener('pointermove', e => { if(mini.dragging) go(e); });
+  mini.addEventListener('pointerup', () => { mini.dragging = false; });
+  mini.addEventListener('wheel', e => e.stopPropagation());
+})();
+stageWrap.addEventListener('pointermove', e => {
+  if(!S.loaded) return; const r = svg.getBoundingClientRect();
+  const x = Math.round((e.clientX - r.left) / r.width * video.videoWidth), y = Math.round((e.clientY - r.top) / r.height * video.videoHeight);
+  if(x < 0 || y < 0 || x > video.videoWidth || y > video.videoHeight){ $('pix').textContent = ''; return; }
+  const c = video.cells && video.cells.find(k => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h);
+  $('pix').textContent = c ? `Board ${c.n} · ${Math.round((x - c.x) / c.k)}, ${Math.round((y - c.y) / c.k)}` : `${x}, ${y} px`;
+});
+stageWrap.addEventListener('pointerleave', () => { $('pix').textContent = ''; });
+function zoomTo(z, cx, cy){                 // cx, cy = point to hold still, measured from the window's centre
+  z = Math.max(0.5, Math.min(16, z)); cx = cx || 0; cy = cy || 0;
+  const ux = (cx - S.tx) / S.z, uy = (cy - S.ty) / S.z;
+  S.z = z; S.tx = cx - ux * z; S.ty = cy - uy * z; applyZoom();
+}
+$('zIn').onclick = () => zoomTo(S.z * 1.25);
+$('zOut').onclick = () => zoomTo(S.z / 1.25);
+$('zFit').onclick = () => { S.tx = S.ty = 0; zoomTo(1); };
+$('zFill').onclick = () => { if(!S.loaded) return; S.tx = S.ty = 0; zoomTo(Math.max(stageWrap.clientWidth / stage.offsetWidth, stageWrap.clientHeight / stage.offsetHeight)); };
+$('zOne').onclick = () => { if(!S.loaded) return; zoomTo(video.videoWidth / stage.offsetWidth); };
+// Hold Space and drag to move around the picture, whatever tool is picked. A plain tap of Space still plays.
+stageWrap.addEventListener('pointerdown', e => {
+  if(!S.space || !S.loaded) return;
+  e.stopPropagation(); e.preventDefault(); S.spaceUsed = true;
+  const d = { x:e.clientX, y:e.clientY, tx:S.tx, ty:S.ty };
+  const mv = ev => { S.tx = d.tx + ev.clientX - d.x; S.ty = d.ty + ev.clientY - d.y; applyZoom(); };
+  const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}, true);
+// Full screen: the picture and the notes take the whole window (the top bar and the timeline step aside), and the
+// browser's own full screen is asked for as well. Where the browser refuses that (inside another page or an app's
+// built-in browser), the window-filling view still works. Esc, F or the button leaves it.
+const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+function showFull(on){
+  document.body.classList.toggle('full', on);
+  ['fsBtn','fsExit'].forEach(id => $(id).classList.toggle('on2', on)); $('fsBtn').textContent = on ? 'Exit full screen' : 'Full screen';
+  setTimeout(fit, 0);
+}
+// The button always acts on what is really on screen: if the view is full (the window-filling view, the browser's own
+// full screen, or both), a click leaves it; it can never switch full screen back on while the browser is still in it.
+function fullScreen(on){
+  const active = document.body.classList.contains('full') || !!nativeFs();
+  on = typeof on === 'boolean' ? on : !active;
+  if(on){
+    showFull(true);
+    const el = document.documentElement, ask = el.requestFullscreen || el.webkitRequestFullscreen;
+    try{ if(!nativeFs() && ask){ const p = ask.call(el); if(p && p.catch) p.catch(() => {}); } }catch(_){}
+    return;
+  }
+  if(!nativeFs()) return showFull(false);
+  const leave = document.exitFullscreen || document.webkitExitFullscreen;
+  const stuck = () => { if(nativeFs()){ showFull(true); toast('The browser did not leave full screen. Press Esc to leave it'); } else showFull(false); };
+  try{ const p = leave.call(document); if(p && p.then) p.then(() => showFull(false), stuck); }catch(_){ stuck(); }
+  setTimeout(stuck, 800);                  // whatever the browser answered, the button ends up matching the screen
+}
+// Leaving acts on the press, not on the finished click. In the browser's own full screen the strip that the browser or
+// macOS slides down from the top edge can come between the press and the release, and then no click ever reaches a
+// button near the top. The press is enough to leave (entering still waits for the whole click, as browsers require).
+let fsPressAt = 0;
+['fsBtn','fsExit'].forEach(id => {
+  $(id).addEventListener('pointerdown', e => {
+    if(e.button !== 0 || !(document.body.classList.contains('full') || nativeFs())) return;
+    fsPressAt = Date.now(); fullScreen(false);
+  });
+  $(id).addEventListener('click', () => {
+    if(Date.now() - fsPressAt < 1200) return;            // this click belongs to the press that already left full screen
+    fullScreen(id === 'fsExit' ? false : undefined);
+  });
+});
+let wasFs = false;
+['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
+  const now = !!nativeFs(); if(wasFs && !now) showFull(false); wasFs = now;
+  document.body.classList.toggle('nativefs', now);       // in the browser's own full screen the top row sits a little lower, clear of the screen's top edge
+}));
+stageWrap.addEventListener('wheel', e => {
+  if(!S.loaded) return; e.preventDefault();
+  const r = stageWrap.getBoundingClientRect();
+  if(e.shiftKey){ S.tx -= e.deltaX || e.deltaY; applyZoom(); return; }
+  // a very wide still (a long strip): a plain scroll moves along it while it is wider than the window; pinch or Cmd/Ctrl + scroll zooms
+  if(!e.ctrlKey && !e.metaKey && video.videoWidth >= video.videoHeight * 2.2 && stage.offsetWidth * S.z > r.width + 1){
+    S.tx -= e.deltaY || e.deltaX; applyZoom(); return;      // at the strip's end it just stops; it never turns into a zoom
+  }
+  zoomTo(S.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - r.left - r.width/2, e.clientY - r.top - r.height/2);
+}, { passive:false });
+new ResizeObserver(fit).observe(stageWrap);
+$('loadBtn').onclick = $('drop').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { loadFiles(e.target.files); e.target.value = ''; };
+stageWrap.addEventListener('dragover', e => { e.preventDefault(); stageWrap.classList.add('over'); });
+stageWrap.addEventListener('dragleave', () => stageWrap.classList.remove('over'));
+stageWrap.addEventListener('drop', e => { e.preventDefault(); stageWrap.classList.remove('over'); loadFiles(e.dataTransfer.files); });
+
+/* ---------- drawing geometry (shared by screen and exported frames) ---------- */
+function geo(){ const w = video.videoWidth || 1920; return { sw: w*0.0022, grab: w*0.01, head: w*0.015, pin: w*0.008, bad: w*0.0115, font: w*0.034 }; }
+function arrowHead(m, size){
+  const a = Math.atan2(m.y2-m.y1, m.x2-m.x1), s = size, sp = 0.45;
+  return [[m.x2,m.y2],
+    [m.x2 - s*Math.cos(a-sp), m.y2 - s*Math.sin(a-sp)],
+    [m.x2 - s*Math.cos(a+sp), m.y2 - s*Math.sin(a+sp)]];
+}
+// Every mark carries the number of the note it belongs to, the same number as in the Markers list.
+// Numbers run on across the open tabs, in tab order, so "#7" names one note on the whole page.
+function tabBase(tab){ let b = 0; for(const t of tabs){ if(t === tab) break; b += ((t === cur ? S.notes : t.notes) || []).length; } return b; }
+const NB = () => tabBase(cur);
+function markNum(m){
+  if(m.note === null) return NB() + S.notes.filter(n => n.t <= S.draftT).length + 1;
+  return NB() + S.notes.findIndex(n => n.id === m.note) + 1;
+}
+function badgeAt(m, g){                     // where the number sits: on the mark's start, clear of its line
+  const r = g.bad;
+  if(m.type === 'rect') return [Math.min(m.x1,m.x2), Math.min(m.y1,m.y2), r];
+  if(m.type === 'circle') return [(m.x1+m.x2)/2 - Math.abs(m.x2-m.x1)/2*0.707, (m.y1+m.y2)/2 - Math.abs(m.y2-m.y1)/2*0.707, r];
+  if(m.type === 'pointer') return [m.x1 + g.pin*1.35 + r*0.75, m.y1 - g.pin*1.35 - r*0.75, r];
+  if(m.type === 'text') return [m.x1 - r*1.7, m.y1, r];
+  if(m.type === 'pen') return [m.pts[0][0], m.pts[0][1], r];
+  return [m.x1, m.y1, r];
+}
+function visibleMarks(){
+  const t = video.currentTime;
+  return S.marks.filter(m => {
+    if(m.editing) return false;
+    if(m.note === null) return Math.abs(t - S.draftT) <= NEAR;
+    const n = S.notes.find(x => x.id === m.note); if(!n) return false;
+    return t >= n.t - NEAR && t <= (n.t2 != null ? n.t2 : n.t) + (video.deck ? NEAR : AFTER);      // a range note's marks show across its range
+  });
+}
+// Hide marks: the button (or Shift + E) hides them all until pressed again or a new mark is started; holding E hides
+// them only while it is held, and a mark drawn meanwhile stays in view.
+const peekKeep = new Set();
+function shownMarks(){
+  const v = visibleMarks();
+  return (S.hide || S.peek) ? v.filter(m => peekKeep.has(m.id) || (S.drag && S.drag.id === m.id)) : v;
+}
+function setHide(on){ S.hide = on; $('eyeBtn').textContent = on ? 'Show marks' : 'Hide marks'; $('eyeBtn').classList.toggle('on2', on); renderMarks(); }
+$('eyeBtn').onclick = () => setHide(!S.hide);
+function markSVG(m){
+  const g = geo(), ink = '#111', out = g.sw * 2.2, sel = S.sel === m.id;
+  const hit = S.tool === 'select' ? 'all' : 'none';
+  let body = '';
+  const grabEl = (tag, attrs) => hit === 'all' ? `<${tag} ${attrs} fill="none" stroke="rgba(0,0,0,0.001)" stroke-width="${g.grab}" pointer-events="stroke"/>` : '';   // thin strokes stay easy to grab
+  const two = (tag, attrs, fill) =>
+    `<${tag} ${attrs} fill="none" stroke="${ink}" stroke-width="${out}" stroke-linecap="square"/>` +
+    `<${tag} ${attrs} fill="${fill||'none'}" stroke="${m.color}" stroke-width="${g.sw}" stroke-linecap="square" pointer-events="${hit}"/>` + grabEl(tag, attrs);
+  if(m.type === 'rect'){
+    const x = Math.min(m.x1,m.x2), y = Math.min(m.y1,m.y2);
+    body = two('rect', `x="${x}" y="${y}" width="${Math.abs(m.x2-m.x1)}" height="${Math.abs(m.y2-m.y1)}"`);
+  } else if(m.type === 'circle'){
+    body = two('ellipse', `cx="${(m.x1+m.x2)/2}" cy="${(m.y1+m.y2)/2}" rx="${Math.abs(m.x2-m.x1)/2}" ry="${Math.abs(m.y2-m.y1)/2}"`);
+  } else if(m.type === 'line' || m.type === 'arrow'){
+    body = two('line', `x1="${m.x1}" y1="${m.y1}" x2="${m.x2}" y2="${m.y2}"`);
+    if(m.type === 'arrow'){
+      const pts = arrowHead(m, g.head).map(p => p.join(',')).join(' ');
+      body += `<polygon points="${pts}" fill="${m.color}" stroke="${ink}" stroke-width="${g.sw*0.6}" stroke-linejoin="miter" pointer-events="${hit}"/>`;
+    }
+  } else if(m.type === 'pen'){
+    const pts = m.pts.map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
+    const a = `points="${pts}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
+    body = `<polyline ${a} stroke="${ink}" stroke-width="${out}"/><polyline ${a} stroke="${m.color}" stroke-width="${g.sw}" pointer-events="${hit==='all'?'stroke':'none'}"/>` + grabEl('polyline', a);
+  } else if(m.type === 'text'){
+    const safe = m.text.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    body = `<text x="${m.x1}" y="${m.y1}" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="${g.font}" dominant-baseline="middle" ` +
+           `fill="${m.color}" stroke="${ink}" stroke-width="${g.sw*1.5}" stroke-linejoin="round" paint-order="stroke" pointer-events="${S.tool === 'text' ? 'all' : hit}" style="${S.tool === 'text' ? 'cursor:text' : ''}">${safe}</text>`;
+  } else if(m.type === 'pointer'){
+    body = `<circle cx="${m.x1}" cy="${m.y1}" r="${g.pin*1.9}" fill="none" stroke="${ink}" stroke-width="${out}"/>` +
+           `<circle cx="${m.x1}" cy="${m.y1}" r="${g.pin*1.9}" fill="rgba(0,0,0,0.001)" stroke="${m.color}" stroke-width="${g.sw}" pointer-events="${hit}"/>` +
+           `<circle cx="${m.x1}" cy="${m.y1}" r="${g.pin*0.7}" fill="${m.color}" stroke="${ink}" stroke-width="${g.sw*0.6}" pointer-events="${hit}"/>`;
+  }
+  const [bx, by, br] = badgeAt(m, g);
+  const nc = (noteOf(m) || {}).color;
+  body += `<circle cx="${bx}" cy="${by}" r="${br}" fill="#fff" stroke="${nc || ink}" stroke-width="${g.sw*(nc ? 1.5 : 0.6)}" pointer-events="none"/>` +
+          `<text x="${bx}" y="${by}" text-anchor="middle" dominant-baseline="central" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="${br*1.25}" fill="${ink}" pointer-events="none">${markNum(m)}</text>`;
+  return `<g data-id="${m.id}" style="${sel?'filter:drop-shadow(0 0 '+g.sw*2+'px #fff)':''};cursor:${S.tool==='select'?'move':'crosshair'}">${body}</g>`;
+}
+function placePop(){
+  const pop = $('pop'), m = S.marks.find(x => x.id === S.popId);
+  if(!m || m.note !== null || Math.abs(video.currentTime - S.draftT) > NEAR){ S.popId = null; pop.style.display = 'none'; return; }
+  const r = svg.getBoundingClientRect(), w = stageWrap.getBoundingClientRect();
+  const xs = m.pts ? m.pts.map(p => p[0]) : [m.x1, m.x2], ys = m.pts ? m.pts.map(p => p[1]) : [m.y1, m.y2];
+  pop.style.display = 'block';
+  const x = r.left - w.left + Math.max(...xs) / video.videoWidth * r.width + 14, y = r.top - w.top + Math.min(...ys) / video.videoHeight * r.height;
+  pop.style.left = Math.max(8, Math.min(w.width - pop.offsetWidth - 8, x)) + 'px';
+  pop.style.top = Math.max(8, Math.min(w.height - pop.offsetHeight - 8, y)) + 'px';
+  $('popN').textContent = markNum(m); $('popAt').textContent = tc(S.draftT);
+}
+function openPop(m){ S.popId = m.id; $('popText').value = $('text').value; placePop(); setTimeout(() => $('popText').focus(), 0); }
+function closePop(){ S.popId = null; $('pop').style.display = 'none'; }
+function groupFrame(marks){                  // a dashed frame round the marks that are gathering into one note
+  const ms = marks.filter(m => m.note === null); if(ms.length < 2) return '';
+  const g = geo(), bs = ms.map(markBox), pad = g.bad * 2.2;
+  const x1 = Math.min(...bs.map(b => b.x1)) - pad, y1 = Math.min(...bs.map(b => b.y1)) - pad, x2 = Math.max(...bs.map(b => b.x2)) + pad, y2 = Math.max(...bs.map(b => b.y2)) + pad;
+  const a = `x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="${g.bad}" fill="none" pointer-events="none"`;
+  return `<rect ${a} stroke="#111" stroke-width="${g.sw * 1.6}" stroke-opacity=".55"/><rect ${a} stroke="#fff" stroke-width="${g.sw * 0.7}" stroke-dasharray="${g.sw * 4} ${g.sw * 3}"/>`;
+}
+function renderMarks(){ if(S.popId) placePop(); const shown = shownMarks(); svg.innerHTML = groupFrame(shown) + shown.map(markSVG).join(''); svg.style.cursor = S.tool === 'select' ? 'default' : 'crosshair'; }
+
+function drawMarksCanvas(ctx, marks, k){       // k = canvas px per video px
+  const g = geo();
+  const stroke = (path, color, w) => { ctx.strokeStyle = color; ctx.lineWidth = w*k; ctx.lineCap = 'square'; ctx.lineJoin = 'miter'; ctx.stroke(path); };
+  const badge = m => {
+    const [bx, by, br] = badgeAt(m, g);
+    ctx.beginPath(); ctx.arc(bx*k, by*k, br*k, 0, Math.PI*2); ctx.fillStyle = '#fff'; ctx.fill();
+    const nc = (noteOf(m) || {}).color;
+    ctx.strokeStyle = nc || '#111'; ctx.lineWidth = g.sw*(nc ? 1.5 : 0.6)*k; ctx.stroke();
+    ctx.font = `800 ${br*1.25*k}px Arial,Helvetica,sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#111'; ctx.fillText(String(markNum(m)), bx*k, by*k + br*k*0.06); ctx.textAlign = 'left';
+  };
+  marks.forEach(m => {
+    if(m.type === 'text'){
+      ctx.font = `900 ${g.font*k}px Arial,Helvetica,sans-serif`; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#111'; ctx.lineWidth = g.sw*1.5*k; ctx.strokeText(m.text, m.x1*k, m.y1*k);
+      ctx.fillStyle = m.color; ctx.fillText(m.text, m.x1*k, m.y1*k); badge(m); return;
+    }
+    if(m.type === 'pen'){
+      const q = new Path2D(); m.pts.forEach((pt,i) => i ? q.lineTo(pt[0]*k, pt[1]*k) : q.moveTo(pt[0]*k, pt[1]*k));
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#111'; ctx.lineWidth = g.sw*2.2*k; ctx.stroke(q);
+      ctx.strokeStyle = m.color; ctx.lineWidth = g.sw*k; ctx.stroke(q); badge(m); return;
+    }
+    const p = new Path2D(), x1 = m.x1*k, y1 = m.y1*k, x2 = m.x2*k, y2 = m.y2*k;
+    if(m.type === 'rect') p.rect(Math.min(x1,x2), Math.min(y1,y2), Math.abs(x2-x1), Math.abs(y2-y1));
+    else if(m.type === 'circle') p.ellipse((x1+x2)/2, (y1+y2)/2, Math.abs(x2-x1)/2, Math.abs(y2-y1)/2, 0, 0, Math.PI*2);
+    else if(m.type === 'pointer') p.arc(x1, y1, g.pin*1.9*k, 0, Math.PI*2);
+    else { p.moveTo(x1,y1); p.lineTo(x2,y2); }
+    stroke(p, '#111', g.sw*2.2); stroke(p, m.color, g.sw);
+    if(m.type === 'arrow'){
+      const h = new Path2D(), pts = arrowHead(m, g.head);
+      h.moveTo(pts[0][0]*k, pts[0][1]*k); h.lineTo(pts[1][0]*k, pts[1][1]*k); h.lineTo(pts[2][0]*k, pts[2][1]*k); h.closePath();
+      ctx.fillStyle = m.color; ctx.fill(h); stroke(h, '#111', g.sw*0.6);
+    }
+    if(m.type === 'pointer'){
+      const d = new Path2D(); d.arc(x1, y1, g.pin*0.7*k, 0, Math.PI*2);
+      ctx.fillStyle = m.color; ctx.fill(d); stroke(d, '#111', g.sw*0.6);
+    }
+    badge(m);
+  });
+}
+
+/* ---------- drawing with the mouse ---------- */
+function pos(e){
+  const r = svg.getBoundingClientRect();
+  return { x: (e.clientX - r.left) / r.width * video.videoWidth, y: (e.clientY - r.top) / r.height * video.videoHeight };
+}
+svg.addEventListener('pointerdown', e => {
+  if(!S.loaded || e.button !== 0) return;
+  const p = pos(e);
+  const g = e.target.closest('[data-id]'), hitM = g && S.marks.find(x => x.id === g.dataset.id);
+  const dbl = hitM && S.lastHit && S.lastHit.id === hitM.id && e.timeStamp - S.lastHit.at < 450;
+  S.lastHit = hitM ? { id:hitM.id, at:e.timeStamp } : null;
+  if(hitM && hitM.type === 'text' && (S.tool === 'text' || (S.tool === 'select' && dbl))){ e.preventDefault(); return startText(null, null, hitM); }
+  if(S.tool === 'select'){
+    S.sel = g ? g.dataset.id : null;
+    if(g){ S.drag = { kind:'move', id:S.sel, last:p, one:e.altKey }; svg.setPointerCapture(e.pointerId); }   // drag moves the whole note's marks; Alt-drag just this one
+    else { S.drag = { kind:'pan', x:e.clientX, y:e.clientY, tx:S.tx, ty:S.ty }; svg.setPointerCapture(e.pointerId); }
+    renderMarks(); return;
+  }
+  closePop(); video.pause();
+  const t = snap(video.currentTime);
+  if(draftMarks().length && Math.abs(t - S.draftT) > NEAR) commitNote(true);   // marks left at another time become their own note
+  if(!draftMarks().length) S.draftT = t;
+  if(S.tool === 'text'){ e.preventDefault(); renderAll(); return startText(p, t); }
+  mark();
+  const m = { id:uid(), type:S.tool, color:S.color, x1:p.x, y1:p.y, x2:p.x, y2:p.y, note:null };
+  if(S.tool === 'pen') m.pts = [[p.x,p.y]];
+  S.marks.push(m); S.sel = null;
+  if(S.hide) setHide(false);
+  if(S.peek) peekKeep.add(m.id);
+  if(S.tool !== 'pointer'){ S.drag = { kind:'draw', id:m.id }; svg.setPointerCapture(e.pointerId); }
+  renderAll();
+  if(S.tool === 'pointer') openPop(m);
+});
+svg.addEventListener('pointermove', e => {
+  if(!S.drag) return;
+  if(S.drag.kind === 'pan'){ S.tx = S.drag.tx + e.clientX - S.drag.x; S.ty = S.drag.ty + e.clientY - S.drag.y; return applyZoom(); }
+  const p = pos(e), m = S.marks.find(x => x.id === S.drag.id); if(!m) return;
+  if(S.drag.kind === 'draw'){
+    if(m.type === 'pen'){ const l = m.pts[m.pts.length-1]; if(Math.hypot(p.x-l[0], p.y-l[1]) > video.videoWidth*0.002){ m.pts.push([p.x,p.y]); S.drag.len = (S.drag.len||0) + Math.hypot(p.x-l[0], p.y-l[1]); } }
+    else { m.x2 = p.x; m.y2 = p.y; }
+  } else {
+    const dx = p.x - S.drag.last.x, dy = p.y - S.drag.last.y; S.drag.last = p;
+    if(!S.drag.moved){ S.drag.moved = true; mark(); }
+    (S.drag.one ? [m] : S.marks.filter(x => x.note === m.note)).forEach(k => {
+      k.x1 += dx; k.x2 += dx; k.y1 += dy; k.y2 += dy; if(k.pts) k.pts.forEach(pt => { pt[0] += dx; pt[1] += dy; }); });
+  }
+  renderMarks();
+});
+function endDrag(){
+  let made = null;
+  if(!S.drag) return;
+  const d = S.drag; S.drag = null;
+  if(d.kind === 'draw'){
+    const m = S.marks.find(x => x.id === d.id);
+    if(m && (m.type === 'pen' ? (d.len||0) : Math.hypot(m.x2-m.x1, m.y2-m.y1)) < video.videoWidth*0.008) S.marks = S.marks.filter(x => x !== m);  // a stray click, not a shape
+    else made = m;
+  }
+  if(d.kind === 'move' && d.moved){ const mm = S.marks.find(x => x.id === d.id), n = mm && noteOf(mm); if(n) touched(n); }
+  renderAll();
+  if(made) openPop(made);
+}
+function startText(p, t, mark){            // mark given = edit that text in place
+  const old = stage.querySelector('.typing'); if(old) old.blur();
+  if(mark){ p = { x:mark.x1, y:mark.y1 }; mark.editing = true; S.drag = null; }
+  const inp = document.createElement('input'); inp.className = 'typing'; inp.placeholder = 'Type, then Enter';
+  if(mark) inp.value = mark.text;
+  inp.style.left = (p.x / video.videoWidth * 100) + '%'; inp.style.top = (p.y / video.videoHeight * 100) + '%';
+  inp.style.fontSize = Math.max(14, geo().font * stage.clientWidth / video.videoWidth) + 'px';
+  const color = S.color; let done = false;
+  const finish = keep => {
+    if(done) return; done = true;
+    const text = inp.value.trim(); inp.remove();
+    if(keep && (mark ? text !== mark.text : text)) window.markHist();
+    if(mark){
+      delete mark.editing;
+      if(keep && text) mark.text = text;
+      else if(keep) S.marks = S.marks.filter(m => m !== mark);      // emptied = removed
+    } else if(keep && text){
+      if(!draftMarks().length) S.draftT = t;
+      S.marks.push({ id:uid(), type:'text', color, text, x1:p.x, y1:p.y, x2:p.x, y2:p.y, note:null });
+    }
+    renderAll();
+  };
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter') finish(true); else if(e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+  stage.appendChild(inp); renderMarks(); setTimeout(() => { inp.focus(); inp.select(); }, 0);
+}
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+
+/* ---------- notes ---------- */
+window.markHist = mark;                    // startText has its own "mark" (the text being edited)
+function commitNote(auto){
+  const ms = draftMarks(), text = $('text').value.trim();
+  if(!S.loaded) return toast('Open a video first');
+  if(!ms.length && !text && !S.atts.length) return toast('Draw a mark or type a change first');
+  mark();
+  const T = ms.length ? S.draftT : snap(video.currentTime);
+  const note = { id:uid(), t:T, text: text || (ms.length ? '(see marks)' : '(see picture)'), status:'open' };
+  if(S.inT != null && !video.deck && Math.abs(S.inT - T) > 1e-6){ note.t = Math.min(S.inT, T); note.t2 = Math.max(S.inT, T); note.tm = T; }   // a note over a range; tm = the frame its marks were drawn on
+  S.inT = null;
+  if(S.atts.length){ note.atts = S.atts; S.atts = []; }
+  ms.forEach(m => m.note = note.id);
+  S.notes.push(note); S.notes.sort((a,b) => a.t - b.t);
+  $('text').value = ''; S.curNote = note.id; closePop(); if(cur) cur.sent = false;
+  if(!auto) toast('Note added at ' + tcN(note));
+  renderAll();
+}
+/* ---------- pictures in notes: paste or drop one into a note box ---------- */
+function shrink(file){                     // keep pasted pictures a sensible size: at most 1600 px, JPEG
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => { URL.revokeObjectURL(url); res(''); }; img.src = url;
+  });
+}
+async function takePics(e, into){
+  const dt = e.clipboardData || e.dataTransfer; if(!dt) return false;
+  const files = [...(dt.files || [])].filter(f => /^image\/(png|jpeg|gif|webp)$/.test(f.type)); if(!files.length) return false;
+  e.preventDefault(); e.stopPropagation();
+  for(const f of files){
+    if(f.size > 20 * 1024 * 1024){ toast('That picture is over 20 MB'); continue; }
+    const d = await shrink(f); if(d) into(d);
+  }
+  return true;
+}
+function picsRow(box, list, onRemove){
+  box.innerHTML = '';
+  list.forEach((d, i) => {
+    const p = document.createElement('div'); p.className = 'pic'; p.title = 'Open full size';
+    const im = document.createElement('img'); im.src = d; p.appendChild(im);
+    if(onRemove){ const x = document.createElement('i'); x.textContent = '×'; x.title = 'Take this picture off the note'; x.addEventListener('click', ev => { ev.stopPropagation(); onRemove(i); }); p.appendChild(x); }
+    p.addEventListener('click', ev => { ev.stopPropagation(); $('pImg').src = d; $('pModal').style.display = 'flex'; });
+    box.appendChild(p);
+  });
+}
+function renderDraftPics(){ picsRow($('draftPics'), S.atts, i => { S.atts.splice(i, 1); renderDraftPics(); saveSoon(); }); }
+['text','popText'].forEach(id => ['paste','drop'].forEach(ev => $(id).addEventListener(ev, e => takePics(e, d => { S.atts.push(d); renderDraftPics(); saveSoon(); }))));
+$('pClose').onclick = () => $('pModal').style.display = 'none';
+function touched(n){                       // the reviewer changed a note: a done note opens again, a replied one is marked edited
+  if(n.reply) n.edited = Date.now();
+  if(n.status === 'done'){ n.status = 'open'; n.statusAt = Date.now(); }
+  if(cur) cur.sent = false;
+}
+function deleteNote(id){
+  mark();
+  S.notes = S.notes.filter(n => n.id !== id);
+  S.marks = S.marks.filter(m => m.note !== id);
+  renderAll();
+}
+let noteScope = 'file';
+const scopeBar = document.createElement('div');
+scopeBar.className = 'filters';
+scopeBar.id = 'noteScopes';
+scopeBar.innerHTML = '<button class="btn on" data-scope="file">This file</button><button class="btn" data-scope="all" title="Open and closed tabs in this session">Open + closed</button>';
+$('filters').after(scopeBar);
+scopeBar.parentElement.style.gridTemplateRows = "auto auto auto 1fr";
+scopeBar.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { noteScope = b.dataset.scope; renderNotes(); });
+let archiveData = null, archiveError = '', archiveLoading = false, archiveFetchedAt = 0, archiveRequest = 0;
+const archiveBtn = document.createElement('button');
+archiveBtn.className = 'btn'; archiveBtn.dataset.scope = 'archive'; archiveBtn.textContent = 'Saved archive'; archiveBtn.title = 'Read-only local saved snapshots';
+scopeBar.appendChild(archiveBtn);
+archiveBtn.onclick = () => { noteScope = 'archive'; refreshArchive(); };
+async function refreshArchive(){
+  const request = ++archiveRequest; archiveLoading = true; archiveError = ''; archiveData = null; renderNotes();
+  try {
+    if (!LOCAL) throw Error('Available only with the local saver');
+    const response = await fetch('archive', {cache:'no-store'}); if (!response.ok) throw Error('Saver returned ' + response.status);
+    const data = await response.json(); if (!data || !Array.isArray(data.entries)) throw Error('Invalid archive response');
+    if (request !== archiveRequest) return; archiveData = data; archiveFetchedAt = Date.now();
+  } catch (e) { if (request !== archiveRequest) return; archiveError = e.message || 'Archive unavailable'; }
+  if (request === archiveRequest) { archiveLoading = false; if (noteScope === 'archive') renderNotes(); }
+}
+function renderArchive(box){
+  box.textContent = ''; let count = 0;
+  const info = document.createElement('div'); info.className = 'given';
+  info.textContent = 'Read-only local saved snapshots. Current unsaved changes may be missing. ' + (archiveFetchedAt && archiveData ? 'Fetched ' + new Date(archiveFetchedAt).toLocaleTimeString() + '. ' : '');
+  const refresh = document.createElement('button'); refresh.className = 'btn'; refresh.textContent = 'Refresh'; refresh.disabled = archiveLoading; refresh.onclick = refreshArchive; info.appendChild(refresh); box.appendChild(info);
+  if (archiveLoading || archiveError || !archiveData) { const msg = document.createElement('div'); msg.className = 'empty'; msg.textContent = archiveLoading ? 'Loading saved archive...' : (archiveError || 'No archive loaded'); box.appendChild(msg); $('count').textContent = ''; return; }
+  if (archiveData.skipped || archiveData.badNotes || archiveData.replyIssues) { const warn = document.createElement('div'); warn.className = 'given'; warn.textContent = 'Some saved data could not be read: ' + archiveData.skipped + ' files, ' + archiveData.badNotes + ' notes, ' + archiveData.replyIssues + ' reply files.'; box.appendChild(warn); }
+  const add = (label, body, reply) => { const el = document.createElement('div'); el.className = 'note'; const hd = document.createElement('div'); hd.className = 'hd'; hd.textContent = label; const tx = document.createElement('div'); tx.className = 'tx'; tx.textContent = body || '(see marks)'; el.append(hd, tx); if (reply) { const r = document.createElement('div'); r.className = 'reply'; r.textContent = 'Claude: ' + reply; el.appendChild(r); } box.appendChild(el); count++; };
+  archiveData.entries.slice().sort((a,b) => a.name.localeCompare(b.name)).forEach(entry => {
+    const notes = entry.notes.filter(n => S.filter === 'all' || n.status === S.filter); const whole = S.filter !== 'done' && (entry.overall || entry.overallReply);
+    if (!notes.length && !whole && !entry.draft) return;
+    const header = document.createElement('div'); header.className = 'given'; header.textContent = entry.name + ' — saved ' + new Date(entry.updated).toLocaleString() + (entry.draft ? ' • saved draft not shown' : '') + (entry.marks ? ' • ' + entry.marks + ' marks' : ''); box.appendChild(header);
+    if (whole) add('Whole video', entry.overall, entry.overallReply);
+    notes.forEach(n => { const at = n.t == null ? 'Time unavailable' : n.t.toFixed(2) + (n.t2 == null ? '' : '–' + n.t2.toFixed(2)) + 's'; add(at + ' • ' + (n.status === 'done' ? 'Done' : 'Open') + (n.pictures ? ' • ' + n.pictures + ' pictures' : ''), n.text, n.reply); });
+  });
+  $('count').textContent = count + ' saved notes'; if (!count) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'No matching saved notes.'; box.appendChild(empty); }
+}
+
+function openAcross(tab, n){
+  noteScope = 'file';
+  const closedIndex = closed.indexOf(tab); if(closedIndex !== -1){ closed.splice(closedIndex, 1); tabs.push(tab); }
+  if(tab !== cur){
+    if(n){ tab.t = n.t; tab.curNote = n.id; }
+    activate(tab);
+  } else if(n){
+    video.pause(); video.currentTime = n.t; S.curNote = n.id;
+  }
+  renderNotes();
+  if(!n) openWhole();
+}
+function renderAcrossFiles(box){
+  box.textContent = '';
+  let count = 0;
+  tabs.concat(closed).forEach(tab => {
+    const ns = tab === cur ? S.notes : (tab.notes || []);
+    const overall = tab === cur ? S.overall : tab.overall;
+    const overallReply = tab === cur ? S.overallReply : tab.overallReply;
+    const matched = ns.map((n, i) => ({n, i})).filter(({n}) => S.filter === 'all' || (S.filter === 'open') === isOpen(n));
+    if(!matched.length && !overall) return;
+    const header = document.createElement('div');
+    header.className = 'given'; header.textContent = tab.name + (closed.includes(tab) ? ' (closed)' : ''); box.appendChild(header);
+    const add = (label, body, reply, n) => {
+      const el = document.createElement('div');
+      el.className = 'note'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.title = 'Open in this file to edit';
+      const hd = document.createElement('div'); hd.className = 'hd'; hd.textContent = label;
+      const tx = document.createElement('div'); tx.className = 'tx'; tx.textContent = body || '(see marks)';
+      el.append(hd, tx);
+      if(reply){ const r = document.createElement('div'); r.className = 'reply'; r.textContent = 'Claude: ' + reply; el.appendChild(r); }
+      el.onclick = () => openAcross(tab, n);
+      el.onkeydown = e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openAcross(tab, n); } };
+      box.appendChild(el); count++;
+    };
+    if(overall) add('Whole video', overall, overallReply, null);
+    matched.forEach(({n, i}) => add('#' + (tabBase(tab) + i + 1) + ' · ' + tcN(n) + ' · ' + (isOpen(n) ? 'Open' : 'Done'), n.text, n.reply, n));
+  });
+  $('count').textContent = count + ' across session tabs';
+  if(!count){ const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'No matching notes in session tabs.'; box.appendChild(empty); }
+}
+
+function renderNotes(){
+  if(noteScope === 'archive'){ document.querySelectorAll('#filters [data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === S.filter)); scopeBar.querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('on', b.dataset.scope === noteScope)); $('copyBtn').style.display = 'none'; renderArchive($('notes')); return; }
+  $('copyBtn').style.display = '';
+
+  const openN = S.notes.filter(isOpen).length;
+  $('count').textContent = openN === S.notes.length ? S.notes.length : openN + ' open of ' + S.notes.length; renderTabs(); renderDraftPics(); saveSoon();
+  document.querySelectorAll('#filters [data-f]').forEach(b => b.classList.toggle('on', b.dataset.f === S.filter));
+  const box = $('notes');
+  $('wholeBtn').textContent = S.overall ? 'Whole-video changes ✓ edit' : '+ Whole-video changes';
+  scopeBar.querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('on', b.dataset.scope === noteScope));
+  $('copyBtn').textContent = noteScope === 'all' ? 'Copy open session notes' : 'Copy notes';
+  $('copyBtn').title = noteScope === 'all' ? 'Copy open notes from open and closed tabs in this page session, not the saved archive. Done notes and pictures are not copied.' : 'Copy this tab\'s open notes as text, without sending';
+  if(noteScope === 'all'){ renderAcrossFiles(box); return; }
+  if(!S.notes.length && !S.overall){ box.innerHTML = '<div class="empty">No notes yet. Pause on a frame, mark it with a tool from the strip on the left, type what should change, then press <b>Add marker note</b>.</div>'; return; }
+  box.innerHTML = '';
+  if(cur && cur.given){
+    const el = document.createElement('div'); el.className = 'given';
+    el.textContent = 'Claude left notes here. Delete the ones you do not want changed, edit or add your own, then Send to Claude.';
+    box.appendChild(el);
+  }
+  if(S.overall){
+    const el = document.createElement('div'); el.className = 'note all';
+    el.innerHTML = '<div class="hd"><span class="n">ALL</span><span class="tc">Whole video</span><span class="mk"></span><button class="x" title="Delete">×</button></div><div class="tx"></div>';
+    el.querySelector('.tx').textContent = S.overall;
+    if(S.overallReply){ const r = document.createElement('div'); r.className = 'reply'; r.innerHTML = '<b>Claude</b>'; r.appendChild(document.createTextNode(S.overallReply)); r.addEventListener('click', e => e.stopPropagation()); el.appendChild(r); }
+    el.querySelector('.x').addEventListener('click', e => { e.stopPropagation(); mark(); S.overall = ''; renderNotes(); });
+    el.addEventListener('click', openWhole);
+    box.appendChild(el);
+  }
+  S.notes.forEach((n,i) => {
+    if(S.filter !== 'all' && (S.filter === 'open') !== isOpen(n)) return;
+    const el = document.createElement('div'); el.className = 'note' + (S.curNote === n.id ? ' cur' : '') + (isOpen(n) ? '' : ' done');
+    const mk = markSummary(noteMarks(n.id));
+    el.innerHTML = `<div class="hd"><span class="n">${NB()+i+1}</span><span class="tc">${tcN(n)}</span>${n.by ? '<span class="by">Claude</span>' : ''} <button class="cdot" title="This note's colour (its number and its timeline marker). Click to change" style="background:${n.color || 'transparent'}"></button><span class="mk">${mk}</span><button class="st" title="${isOpen(n) ? 'Mark this note done' : 'Open this note again'}">${isOpen(n) ? 'Open' : 'Done ✓'}</button><button class="x" title="Delete note">×</button></div><div class="tx" contenteditable="plaintext-only"></div><div class="pics"></div>`;
+    const tx = el.querySelector('.tx'); tx.textContent = n.text;
+    tx.addEventListener('blur', () => { const v = tx.textContent.trim() || '(see marks)'; if(v !== n.text){ mark(); n.text = v; touched(n); renderNotes(); } });
+    tx.addEventListener('click', e => e.stopPropagation());
+    ['paste','drop'].forEach(ev => tx.addEventListener(ev, e => takePics(e, d => { (n.atts = n.atts || []).push(d); touched(n); renderNotes(); })));
+    picsRow(el.querySelector('.pics'), n.atts || [], k => { n.atts.splice(k, 1); touched(n); renderNotes(); });
+    el.querySelector('.cdot').addEventListener('click', e => { e.stopPropagation(); mark(); const i = COLORS.indexOf(n.color); n.color = i === COLORS.length - 1 ? undefined : COLORS[i + 1]; renderAll(); });
+    if(n.color){ const nn = el.querySelector('.n'); nn.style.background = n.color; nn.style.borderColor = n.color; nn.style.color = n.color === '#111111' ? '#fff' : '#111'; }
+    el.querySelector('.st').addEventListener('click', e => { e.stopPropagation(); mark(); n.status = isOpen(n) ? 'done' : 'open'; n.statusAt = Date.now(); if(cur) cur.sent = false; renderAll(); });
+    if(n.reply){
+      const r = document.createElement('div'); r.className = 'reply'; r.innerHTML = '<b>Claude</b>'; r.appendChild(document.createTextNode(n.reply));
+      r.addEventListener('click', e => e.stopPropagation()); el.appendChild(r);
+      if(n.edited){ const ed = document.createElement('div'); ed.className = 'edited'; ed.textContent = 'Changed after this reply'; el.appendChild(ed); }
+    }
+    el.querySelector('.x').addEventListener('click', e => { e.stopPropagation(); deleteNote(n.id); });
+    el.addEventListener('click', () => { video.pause(); video.currentTime = n.t; S.curNote = n.id; renderNotes(); });
+    box.appendChild(el);
+  });
+}
+function renderTicks(){
+  const tr = $('track'); tr.querySelectorAll('.tick').forEach(t => t.remove());
+  if(!video.duration) return;
+  const N = video.duration, every = Math.ceil(N / 14);
+  $('ruler').innerHTML = video.deck
+    ? Array.from({length:N}, (_,i) => i % every ? '' : `<i style="left:${i/N*100}%">${i+1}</i>`).join('')
+    : Array.from({length:10}, (_,i) => `<i style="left:${i*10}%">${tc(N*i/10)}</i>`).join('');
+  S.notes.forEach((n,i) => {
+    const d = document.createElement('div'); d.className = 'tick' + (n.t2 != null ? ' range' : '') + (isOpen(n) ? '' : ' done'); d.title = `${NB()+i+1}. ${tcN(n)} ${n.text}`;
+    d.style.left = (n.t / video.duration * 100) + '%'; if(n.t2 != null) d.style.width = ((n.t2 - n.t) / video.duration * 100) + '%'; tr.appendChild(d);
+    if(n.color) d.style.background = n.color;
+    d.addEventListener('pointerdown', e => pinDown(e, n, d));
+  });
+  if(S.inT != null){ const d = document.createElement('div'); d.className = 'tick inpt'; d.title = 'A range note starts here'; d.style.left = (S.inT / video.duration * 100) + '%'; tr.appendChild(d); }
+  let bl = tr.querySelector('.beats'); if(bl) bl.remove(); $('ruler').classList.remove('hasbeats');
+  const beats = cur && Array.isArray(cur.beats) ? cur.beats : null;           // named sections of the cut, from <video>.beats.json
+  if(beats && !video.deck){
+    bl = document.createElement('div'); bl.className = 'beats';
+    beats.forEach(b => { const a = Math.max(0, +b.a || 0), z = Math.min(N, +b.b || N); if(!(z > a)) return;
+      const el = document.createElement('i'); el.style.left = (a / N * 100) + '%'; el.style.width = ((z - a) / N * 100) + '%'; el.textContent = String(b.label || ''); el.title = String(b.label || ''); bl.appendChild(el); });
+    $('ruler').appendChild(bl); $('ruler').classList.add('hasbeats');
+  }
+}
+// Drag a note's pin along the timeline to move its moment. On a range note, drag an end to move that end, or the
+// middle to slide the whole range. A press without a drag opens the note. The picture follows while dragging.
+function pinDown(e, n, el){
+  e.stopPropagation(); e.preventDefault(); if(video.deck) return;
+  const r = track.getBoundingClientRect(), dur = video.duration || 0, x0 = e.clientX, box = el.getBoundingClientRect();
+  const part = n.t2 == null ? 'a' : (e.clientX - box.left < 7 ? 'a' : box.right - e.clientX < 7 ? 'b' : 'slide');
+  const t0 = n.t, t20 = n.t2, tm0 = n.tm; let moved = false;
+  const at = ev => snap(Math.max(0, Math.min(dur, (ev.clientX - r.left) / r.width * dur)));
+  const mv = ev => {
+    if(!moved){ if(Math.abs(ev.clientX - x0) < 3) return; moved = true; mark(); video.pause(); }
+    if(n.t2 == null){ n.t = at(ev); seek(n.t); }
+    else if(part === 'a'){ n.t = Math.min(at(ev), n.t2 - 1 / fps()); seek(n.t); }
+    else if(part === 'b'){ n.t2 = Math.max(at(ev), n.t + 1 / fps()); seek(n.t2); }
+    else { const len = t20 - t0, d = snap((ev.clientX - x0) / r.width * dur), a = Math.max(0, Math.min(dur - len, t0 + d)); n.t = snap(a); n.t2 = snap(a + len); seek(n.t); }
+    if(n.t2 != null && tm0 != null) n.tm = snap(Math.max(n.t, Math.min(n.t2, part === 'slide' ? tm0 + (n.t - t0) : tm0)));
+    el.style.left = (n.t / dur * 100) + '%'; if(n.t2 != null) el.style.width = ((n.t2 - n.t) / dur * 100) + '%';
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+    if(!moved){ video.pause(); seek(n.t); S.curNote = n.id; return renderNotes(); }
+    S.notes.sort((a, b) => a.t - b.t); touched(n); S.curNote = n.id; renderAll(); toast('Note moved to ' + tcN(n));
+  };
+  window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+}
+function setIn(){
+  if(!S.loaded || video.deck) return toast('A range needs a video');
+  const t = snap(video.currentTime);
+  if(S.inT != null && Math.abs(S.inT - t) < 1e-6){ S.inT = null; toast('Range start cleared'); }
+  else { S.inT = t; toast('Range starts at ' + tc(t) + '. Move to where it ends, then add the note'); }
+  $('inBtn').classList.toggle('on2', S.inT != null); renderTicks(); renderComposer();
+}
+$('inBtn').onclick = setIn;
+document.querySelectorAll('#filters [data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; renderNotes(); });
+function renderComposer(){
+  const ms = draftMarks();
+  const at = ms.length ? S.draftT : video.currentTime || 0;
+  $('at').textContent = (S.inT != null && Math.abs(S.inT - snap(at)) > 1e-6 ? `Range ${tc(Math.min(S.inT, at))} → ${tc(Math.max(S.inT, at))} · ` : `At ${tc(at)} · `) + (ms.length ? markSummary(ms) : 'no marks yet');
+  $('inBtn').classList.toggle('on2', S.inT != null);
+}
+function renderAll(){ renderMarks(); renderNotes(); renderTicks(); renderComposer(); renderTime(); }
+$('addBtn').onclick = () => commitNote(false);
+$('popText').addEventListener('input', () => { $('text').value = $('popText').value; saveSoon(); });
+$('text').addEventListener('input', () => { $('popText').value = $('text').value; saveSoon(); });
+$('popText').addEventListener('keydown', e => {
+  if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); e.stopPropagation(); commitNote(false); }
+  else if(e.key === 'Escape'){ e.stopPropagation(); closePop(); }
+});
+$('popSave').onclick = () => commitNote(false);
+$('popX').onclick = closePop;
+$('pop').addEventListener('wheel', e => e.stopPropagation());
+function openWhole(){ $('oText').value = S.overall; $('oModal').style.display = 'flex'; setTimeout(() => $('oText').focus(), 0); }
+function closeWhole(save){ if(save){ mark(); S.overall = $('oText').value.trim(); toast(S.overall ? 'Whole-video changes saved' : 'Whole-video changes cleared'); } $('oModal').style.display = 'none'; renderNotes(); }
+$('wholeBtn').onclick = openWhole; $('oCancel').onclick = () => closeWhole(false); $('oSave').onclick = () => closeWhole(true);
+
+/* ---------- transport ---------- */
+function renderTime(){
+  const d = video.duration || 0, t = video.currentTime || 0;
+  $('tcNow').textContent = $('tlTc').textContent = tc(t); $('tcDur').textContent = video.cells ? video.cells.length + ' boards' : video.deck ? d + (d === 1 ? ' board' : ' boards') : tc(d);
+  if(video.deck) $('progName').textContent = video.cells ? '' : video.label;
+  $('fill').style.left = (d ? t / d * 100 : 0) + '%';
+  $('playBtn').textContent = video.paused ? '▶' : '❚❚';
+}
+function seek(t){ if(!S.loaded) return; video.currentTime = Math.max(0, Math.min(video.duration || 0, t)); }
+function step(frames){ video.pause(); seek(snap(video.currentTime) + frames / fps()); }
+function toggle(){ if(!S.loaded) return toast('Open a video first'); video.paused ? video.play() : video.pause(); }
+$('playBtn').onclick = toggle;
+$('prevBtn').onclick = () => step(-1);
+$('nextBtn').onclick = () => step(1);
+$('rewBtn').onclick = () => seek(video.currentTime - 5);
+$('fwdBtn').onclick = () => seek(video.currentTime + 5);
+function gotoNote(dir){
+  const t = video.currentTime, list = dir > 0 ? S.notes.filter(n => n.t > t + 0.001) : S.notes.filter(n => n.t < t - 0.001).reverse();
+  if(!list.length) return toast(dir > 0 ? 'No marker after this' : 'No marker before this');
+  video.pause(); seek(list[0].t); S.curNote = list[0].id; renderNotes();
+}
+$('pmBtn').onclick = () => gotoNote(-1); $('nmBtn').onclick = () => gotoNote(1);
+const SPEEDS = [0.5, 1, 1.5, 2];
+function shuttle(dir){ const i = SPEEDS.indexOf(video.playbackRate); setSpeed(SPEEDS[Math.max(0, Math.min(3, (i < 0 ? 1 : i) + dir))]); }
+['timeupdate','seeked','play','pause','durationchange'].forEach(ev => video.addEventListener(ev, () => { renderMarks(); renderTime(); renderComposer(); if(ev === 'seeked' || ev === 'pause'){ saveSoon(); drawMini(); } }));
+(function raf(){ if(!video.paused){ renderMarks(); renderTime(); } requestAnimationFrame(raf); })();
+function setSpeed(v){ video.playbackRate = v; document.querySelectorAll('#speeds .sp').forEach(b => b.classList.toggle('on', +b.dataset.sp === v)); }
+document.querySelectorAll('#speeds .sp').forEach(b => b.onclick = () => setSpeed(+b.dataset.sp));
+video.addEventListener('loadedmetadata', () => setSpeed(+document.querySelector('#speeds .sp.on').dataset.sp));
+$('fps').onchange = e => { S.fps = +e.target.value; renderAll(); };
+const track = $('track'); let scrub = false;
+const scrubTo = e => { const r = track.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * (video.duration || 0)); };
+track.addEventListener('pointerdown', e => { scrub = true; track.setPointerCapture(e.pointerId); scrubTo(e); });
+track.addEventListener('pointermove', e => scrub && scrubTo(e));
+track.addEventListener('pointerup', () => scrub = false);
+
+/* ---------- tools, colours, undo, delete ---------- */
+function setTool(t){ S.tool = t; if(t !== 'select') S.sel = null; document.querySelectorAll('#tools .btn').forEach(b => b.classList.toggle('on', b.dataset.tool === t)); renderMarks(); }
+document.querySelectorAll('#tools .btn').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+COLORS.forEach(c => {
+  const b = document.createElement('button'); b.className = 'sw'; b.style.background = c; b.title = c;
+  b.onclick = () => { S.color = c; document.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x === b));
+    const m = S.marks.find(x => x.id === S.sel); if(m){ mark(); m.color = c; renderMarks(); saveSoon(); } };
+  $('colors').appendChild(b);
+});
+function delSel(){ if(!S.sel) return toast('Pick a mark with Select first'); mark(); S.marks = S.marks.filter(m => m.id !== S.sel); S.sel = null; renderAll(); }
+$('undoBtn').onclick = undo; $('delBtn').onclick = delSel;
+
+document.addEventListener('keydown', e => {
+  const typing = /TEXTAREA|INPUT|SELECT/.test(e.target.tagName) || e.target.isContentEditable;
+  const whole = $('oModal').style.display === 'flex';
+  if(e.key === 'Escape' && document.body.classList.contains('full') && !whole && $('modal').style.display !== 'flex' && $('pModal').style.display !== 'flex' && !(/TEXTAREA|INPUT/.test(e.target.tagName) || e.target.isContentEditable)) fullScreen(false);
+  if(e.key === 'Escape'){ if(whole) closeWhole(false); $('modal').style.display = 'none'; $('pModal').style.display = 'none'; return; }
+  if((e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); return whole ? closeWhole(true) : commitNote(false); }
+  if(typing) return;
+  if((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if(e.altKey && !e.metaKey && !e.ctrlKey && e.key.startsWith('Arrow')){      // Alt + ← → the tab beside this one (with Shift: move this tab); Alt + ↑ ↓ newer or older round
+    e.preventDefault();
+    if(e.key === 'ArrowLeft' || e.key === 'ArrowRight') moveTab(e.key === 'ArrowLeft' ? -1 : 1, e.shiftKey);
+    else stepVersion(e.key === 'ArrowUp' ? 1 : -1);
+    return;
+  }
+  if(e.metaKey || e.ctrlKey || e.altKey) return;
+  if(e.key >= '1' && e.key <= '7'){ const sw = document.querySelectorAll('#colors .sw')[+e.key - 1]; if(sw) sw.click(); return; }   // 1 to 7: the colours, left to right
+  const letter = { x:'pointer', b:'rect', c:'circle', n:'line', a:'arrow', d:'pen' }[e.key.toLowerCase()];
+  if(letter && !e.shiftKey) return setTool(letter);
+  if(e.key === '+' || e.key === '=') return zoomTo(S.z * 1.25);
+  if(e.key === '-') return zoomTo(S.z / 1.25);
+  if(e.key === '0') return $('zFit').click();
+  const k = e.key.toLowerCase();
+  if(e.key === ' '){ e.preventDefault(); if(!e.repeat){ S.space = true; S.spaceUsed = false; stageWrap.style.cursor = 'grab'; } }
+  else if(k === 'e'){ if(e.shiftKey) setHide(!S.hide); else if(!e.repeat){ S.peek = true; renderMarks(); } }
+  else if(k === 'f'){ fullScreen(); }
+  else if(k === 'i'){ setIn(); }
+  else if(e.key === 'ArrowLeft'){ e.preventDefault(); step(e.shiftKey ? -Math.round(fps()) : -1); }
+  else if(e.key === 'ArrowRight'){ e.preventDefault(); step(e.shiftKey ? Math.round(fps()) : 1); }
+  else if(e.key === 'ArrowUp'){ e.preventDefault(); gotoNote(-1); }
+  else if(e.key === 'ArrowDown'){ e.preventDefault(); gotoNote(1); }
+  else if(e.key === 'Home'){ seek(0); }
+  else if(e.key === 'End'){ seek(video.duration || 0); }
+  else if(k === 'v'){ setTool('select'); }
+  else if(k === 'p'){ setTool('pen'); }
+  else if(k === 't'){ setTool('text'); }
+  else if(k === 'm'){ e.preventDefault(); video.pause(); $('text').focus(); }
+  else if(k === 'k'){ video.pause(); }
+  else if(k === 'l'){ if(!S.loaded) return; video.paused ? video.play() : shuttle(1); }
+  else if(k === 'j'){ shuttle(-1); }
+  else if(e.key === 'Delete' || e.key === 'Backspace'){ if(S.sel){ e.preventDefault(); delSel(); } }
+});
+
+document.addEventListener('keyup', e => {
+  if(e.key === ' ' && S.space){ S.space = false; stageWrap.style.cursor = ''; if(!S.spaceUsed && !(/TEXTAREA|INPUT|SELECT/.test(e.target.tagName) || e.target.isContentEditable)) toggle(); }
+  if(e.key.toLowerCase() === 'e' && S.peek){ S.peek = false; peekKeep.clear(); renderMarks(); }
+});
+window.addEventListener('blur', () => { S.space = false; stageWrap.style.cursor = ''; if(S.peek){ S.peek = false; peekKeep.clear(); renderMarks(); } });
+
+/* ---------- send to Claude ---------- */
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+// The chat a round belongs to comes in its link (&chat=<id>) and stays with the tabs that link opened.
+const LINK_CHAT = (new URLSearchParams(location.search).get('chat') || '').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 40);
+const tabChat = () => (cur && cur.chat) || '';
+function pickChat(chats){              // a review opened by hand: ask which waiting chat it is for
+  return new Promise(res => {
+    const done = v => { $('cModal').style.display = 'none'; res(v); };
+    $('cList').innerHTML = '';
+    chats.forEach(c => { const b = document.createElement('button'); b.className = 'btn add'; b.textContent = c.label; b.onclick = () => done(c.id); $('cList').appendChild(b); });
+    $('cCancel').onclick = () => done(null); $('cNone').onclick = () => done('');
+    $('cModal').style.display = 'flex';
+  });
+}
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+// On the published page there is no saver on this computer, so a send is stored with the page
+// (notes in its database, marked frames as uploads) where Claude can read it from any chat.
+async function saveToPage(out){
+  if(LOCAL || !(window.claude && window.claude.use)) return '';
+  try{
+    const db = await within(window.claude.use('db'), 15000); if(!db) return '';
+    const assets = await within(window.claude.use('assets'), 6000);
+    const id = 'r' + Date.now().toString(36), notes = [];
+    for(const n of out){
+      let frame = '';
+      if(assets && n.image){
+        try{
+          const bin = atob(n.image.split(',')[1]), u = new Uint8Array(bin.length);
+          for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          frame = (await assets.upload(new Blob([u], { type:'image/jpeg' }))).id || '';
+        }catch(_){}
+      }
+      notes.push({ n:n.n, t:n.t, timecode:n.timecode, file:n.file || '', text:n.text, frame,
+        marks:n.marks.map(m => ({ type:m.type, color:m.color, x1:Math.round(m.x1), y1:Math.round(m.y1), x2:Math.round(m.x2), y2:Math.round(m.y2), text:m.text || '' })) });
+    }
+    await db.doc('reviews/' + id).set({ video:S.name, kind: video.deck ? 'stills' : 'video', fps:fps(), width:video.videoWidth, height:video.videoHeight, duration:video.duration || 0,
+      overall:S.overall, sentAt:new Date().toISOString(), notes });
+    return id;
+  }catch(_){ return ''; }
+}
+function seekAndWait(t){
+  return new Promise(res => {
+    if(Math.abs(video.currentTime - t) < 0.001 && video.readyState >= 2) return res();
+    const done = () => { video.removeEventListener('seeked', done); clearTimeout(h); res(); };
+    const h = setTimeout(done, 3000);
+    video.addEventListener('seeked', done); video.currentTime = t;
+  });
+}
+async function grabFrame(note){
+  await seekAndWait(note.tm != null ? note.tm : note.t);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  let r = { x:0, y:0, w:video.videoWidth, h:video.videoHeight };
+  const on = noteCells(note);
+  if(on.length){                               // one-page storyboard: the picture shows only the boards this note is on
+    const bs = noteMarks(note.id).map(markBox), pad = on[0].w * 0.04;
+    const x1 = Math.max(0, Math.min(...on.map(c => c.x), ...bs.map(b => b.x1)) - pad), y1 = Math.max(0, Math.min(...on.map(c => c.top), ...bs.map(b => b.y1)) - pad);
+    const x2 = Math.min(r.w, Math.max(...on.map(c => c.x + c.w), ...bs.map(b => b.x2)) + pad), y2 = Math.min(r.h, Math.max(...on.map(c => c.y + c.h), ...bs.map(b => b.y2)) + pad);
+    r = { x:x1, y:y1, w:x2 - x1, h:y2 - y1 };
+  }
+  const k = Math.min(1, 1600 / r.w), c = document.createElement('canvas');
+  c.width = Math.round(r.w * k); c.height = Math.round(r.h * k);
+  const ctx = c.getContext('2d'); ctx.translate(-r.x * k, -r.y * k);
+  ctx.drawImage(video.frame || video, 0, 0, video.videoWidth * k, video.videoHeight * k);
+  drawMarksCanvas(ctx, noteMarks(note.id), k);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+function notesText(folder, cloud){
+  const open = S.notes.map((n, i) => ({ n, i })).filter(x => isOpen(x.n));
+  const lines = [video.deck
+    ? `Storyboard review notes — ${S.name} (${open.length} note${open.length===1?'':'s'}${S.overall?' + whole-board changes':''}, ${video.cells ? video.cells.length : video.duration} stills on one page)`
+    : `Video review notes — ${S.name} (${open.length} frame note${open.length===1?'':'s'}${S.overall?' + whole-video changes':''}, timecodes at ${fps()} fps)`];
+  if(folder) lines.push(`Marked frames and notes are saved in: ${folder}`, 'Please read notes.md and the frame pictures there, then make these changes:');
+  else if(cloud) lines.push(`Saved in the Markup page as review ${cloud}. Please read it there (with the marked frames) and make these changes:`);
+  else lines.push('Please make these changes:');
+  lines.push('');
+  if(S.overall) lines.push('WHOLE VIDEO: ' + S.overall, '');
+  open.forEach(({ n, i }) => {
+    const mk = markSummary(noteMarks(n.id)), pics = (n.atts || []).length;
+    lines.push(`${NB()+i+1}. [${video.cells ? '' : tcN(n) + ' · '}${video.deck ? boardName(n) : n.t.toFixed(2) + 's' + (n.t2 != null ? ' to ' + n.t2.toFixed(2) + 's' : '')}${n.by ? ' · your own note, kept by the reviewer' : ''}] ${n.text}` + (mk ? `  (marked with ${mk}${folder ? `, see frame_${String(i+1).padStart(2,'0')}.jpg` : ''})` : '') + (pics ? `  [+${pics} picture${pics === 1 ? '' : 's'}]` : ''));
+  });
+  const done = S.notes.length - open.length; if(done) lines.push('', `(${done} note${done === 1 ? '' : 's'} marked done ${done === 1 ? 'is' : 'are'} not in this send.)`);
+  return lines.join('\n');
+}
+// Packs and saves the open notes of the tab in view; notes marked done are never sent.
+async function packSend(chat){
+  const btn = $('sendBtn'); btn.disabled = true; btn.textContent = 'Packing…';
+  video.pause(); const back = video.currentTime;
+  const r = { folder:'', saved:false, live:false, cloud:'', chatName:'', chat };
+  try{
+    const out = [], open = S.notes.map((n, i) => ({ n, i })).filter(x => isOpen(x.n));
+    for(let k = 0; k < open.length; k++){
+      const { n, i } = open[k]; btn.textContent = `Frame ${k+1}/${open.length}…`;
+      out.push({ n:NB()+i+1, id:n.id, t:n.t, t2:n.t2, timecode:tcN(n), file: video.deck ? boardName(n) : '', text:n.text, by:n.by || '', pics:n.atts || [], marks:noteMarks(n.id).map(({type,color,x1,y1,x2,y2,text,pts}) => ({type:NAMES[type],color,x1,y1,x2,y2,text,pts})), image: await grabFrame(n) });
+    }
+    if(LOCAL) try{
+      const res = await fetch('send', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ chat, video:S.name, kind: video.deck ? 'stills' : 'video', fps:fps(), width:video.videoWidth, height:video.videoHeight, duration:video.duration, overall:S.overall, notes:out }) });
+      if(res.ok){ const j = await res.json(); r.folder = j.folder; r.live = j.listening; r.chatName = j.label || chat || 'the chat'; r.saved = true; }
+    }catch(_){}
+    else { btn.textContent = 'Saving…'; r.cloud = await saveToPage(out); }
+  } finally { btn.disabled = false; btn.textContent = 'Send to Claude →'; seek(back); }
+  if(cur && (r.saved || r.cloud)) cur.sent = true;
+  r.text = notesText(r.folder, r.cloud);
+  return r;
+}
+async function askChat(){                  // the chat for the tab in view; null = the reviewer cancelled
+  let chat = tabChat();
+  if(LOCAL && !chat){
+    let chats = []; try{ chats = (await (await fetch('status', { cache:'no-store' })).json()).chats || []; }catch(_){}
+    if(chats.length){ chat = await pickChat(chats); if(chat === null) return null; if(chat && cur) cur.chat = chat; }
+  }
+  return chat;
+}
+function showSent(r, text, many){
+  const { saved, live, cloud, chat, chatName } = r;
+  $('mText').value = text;
+  if(r.woke){                                 // hosted page: the notes went to Claude as a comment on this page
+    $('mTitle').textContent = 'Sent to Claude!';
+    $('mBody').textContent = 'Your notes went to Claude as a comment on this page, and the chat watching this page has them. Nothing to paste. ' +
+      (cloud ? 'The marked frames are saved with the page.' : 'The marked frames could not be saved with the page, so Claude has the words only.');
+    $('mCopy').style.display = ''; $('modal').style.display = 'flex'; toast('Sent to Claude'); return;
+  }
+  $('mTitle').textContent = live ? (many ? `Sent ${many} reviews to Claude!` : 'Sent to Claude!') : cloud ? 'Saved for Claude' : saved ? (chat ? 'Saved for the chat' : 'Saved — paste to send') : 'Notes ready';
+  $('mBody').textContent = live
+    ? `Your notes and marked frames went to the chat "${chatName}" and to no other. Nothing to paste: look at that chat for the reply.`
+    : cloud ? (r.why ? 'Not sent by itself: ' + r.why + '. ' : '') + 'Your notes and marked frames are saved with this page. In a Claude chat, paste the message below (or ask Claude to read your new Markup review) and Claude will pick them up.'
+    : saved
+      ? (chat ? `Your notes and marked frames are saved for the chat "${chatName}" and no other chat will take them. Go to that chat and paste (the message below is already copied), or just tell it "notes sent".` : 'This review is not tied to a chat, so the notes are saved. The message below is copied: paste it into the Claude chat it is for and send.')
+      : 'The notes could not be saved, so only the text is ready (no marked frames). Copy it and paste it into the Claude chat.';
+  $('mCopy').style.display = live ? 'none' : '';
+  $('modal').style.display = 'flex';
+  if(live) toast('Sent to ' + chatName); else navigator.clipboard.writeText(text).then(() => toast(saved && chat ? 'Saved for ' + chatName + ' — paste it there' : 'Copied — paste into Claude'), () => {});
+}
+/* ---------- hosted page: Send wakes the Claude chat that is watching this page ---------- */
+// One comment on the page, sent to Claude, carries the notes. It needs the page's owner or an editor and a chat watching
+// the page; otherwise the notes are saved with the page and copied to paste, as before. Nothing here runs on localhost.
+const WAKE_KEY = 'markup.wakeThread';
+let commentsReady = null;
+if(!LOCAL && window.claude && window.claude.use) try{ commentsReady = Promise.resolve(window.claude.use('comments')).catch(() => null); }catch(_){}
+function wakeText(){
+  const clean = v => String(v).replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, ' ');
+  const tail = '\n\nThe marked frame of every note is saved in this page\'s data: collection "reviews", the newest review of this file.';
+  const enc = new TextEncoder(), room = 3900 - enc.encode(tail).length;
+  let body = clean('Sent from the Markup page.\n' + notesText('', ''));
+  if(enc.encode(body).length > room){
+    const cut = '\n… (cut to fit: the rest of the notes are in the saved review.)';
+    while(enc.encode(body).length > room - enc.encode(cut).length) body = body.slice(0, Math.floor(body.length * 0.95));
+    body += cut;
+  }
+  return body + tail;
+}
+async function wakeClaude(){                 // call straight from the Send click, before anything slow
+  if(LOCAL || !commentsReady) return null;
+  const WHY = { consent_required:'this page was not allowed to comment as you', forbidden:'this view cannot comment through the page', rate_limited:'too many sends in a short time',
+    claude_unavailable:'Claude could not be reached from this page', thread_limit:'this page holds as many comment threads as it can', not_granted:'this page is not set up to send comments' };
+  let c = null; try{ c = await within(commentsReady, 3000); }catch(_){}
+  if(!c || !c.sendToClaude) return { why:'only this page\'s owner and editors can send to Claude from here' };
+  let can = 'off'; try{ can = await c.canSendToClaude(); }catch(_){}
+  if(can !== 'available') return { why: can === 'writers_only' ? 'only editors of this page can send to Claude' : can === 'no_session' ? 'no Claude chat is watching this page right now' : 'sending to Claude is not offered in this view' };
+  const text = wakeText();
+  try{
+    let id = ''; try{ id = localStorage.getItem(WAKE_KEY) || ''; }catch(_){}
+    if(id) try{ await c.sendToClaude({ threadId:id, text }); return { sent:true }; }
+      catch(e){ if(!e || !['not_found', 'reply_limit', 'invalid'].includes(e.code)) throw e; }     // these three post nothing: start a new thread
+    const res = await c.sendToClaude({ anchor: await c.anchorFor($('sendBtn')), text });
+    try{ localStorage.setItem(WAKE_KEY, res.threadId); }catch(_){}
+    return { sent:true };
+  }catch(e){ return { why: WHY[e && e.code] || 'the send did not go through' }; }
+}
+async function sendToClaude(){
+  if(!S.loaded) return toast('Open a video first');
+  if(draftMarks().length || $('text').value.trim() || S.atts.length) commitNote(true);
+  if(!S.notes.some(isOpen) && !S.overall) return toast(S.notes.length ? 'Every note here is marked done. Reopen one or add a note first' : 'Add at least one note first');
+  const chat = await askChat(); if(chat === null) return;
+  const wake = await wakeClaude();           // hosted page only; null on localhost
+  const r = await packSend(chat);
+  if(wake){ r.woke = !!wake.sent; r.why = wake.why || ''; }
+  showSent(r, r.text);
+}
+// Every tab with open notes, one saved round per file, each to its own chat.
+async function sendAll(){
+  if(S.loaded && (draftMarks().length || $('text').value.trim() || S.atts.length)) commitNote(true);
+  const start = cur, list = tabs.filter(t => (t === cur ? S.notes : t.notes).some(isOpen) || (t === cur ? S.overall : t.overall));
+  if(!list.length) return toast('No open notes in any tab');
+  const texts = []; let last = null, lives = 0;
+  for(const tab of list){
+    await goTab(tab);
+    const chat = await askChat(); if(chat === null) break;
+    last = await packSend(chat); texts.push(last.text); if(last.live) lives++;
+  }
+  if(start && tabs.includes(start)) await goTab(start);
+  if(!last) return;
+  showSent(Object.assign({}, last, { live: lives === texts.length }), texts.join('\n\n────────\n\n'), texts.length > 1 ? texts.length : 0);
+}
+function goTab(tab){
+  activate(tab);
+  return new Promise(res => { const t0 = Date.now(), iv = setInterval(() => {
+    if((cur === tab && S.loaded && (tab.deck || realVideo.readyState >= 2)) || Date.now() - t0 > 8000){ clearInterval(iv); res(); } }, 50); });
+}
+$('sendAllBtn').onclick = sendAll;
+
+// Read session state without activating or changing any tab.
+function sessionNotesText(){
+  const sections = [];
+  tabs.concat(closed).forEach(tab => {
+    const ns = tab === cur ? S.notes : (tab.notes || []);
+    const marks = tab === cur ? S.marks : (tab.marks || []);
+    const overall = tab === cur ? S.overall : tab.overall;
+    const open = ns.map((n,i) => ({n,i})).filter(x => isOpen(x.n));
+    if(!open.length && !overall) return;
+    const lines = [tab.name + (closed.includes(tab) ? ' (closed)' : '')];
+    if(overall) lines.push('WHOLE ' + (tab.deck ? 'BOARD' : 'VIDEO') + ': ' + overall);
+    open.forEach(({n,i}) => {
+      const ms = marks.filter(m => m.note === n.id);
+      let where;
+      if(tab.deck && tab.deck.cells){
+        const hit = new Set();
+        ms.forEach(m => {
+          const b = markBox(m), px = (b.x1 + b.x2)/2, py = (b.y1 + b.y2)/2;
+          let best = null, bd = Infinity;
+          tab.deck.cells.forEach(c => { const dx = Math.max(c.x-px,0,px-c.x-c.w), dy = Math.max(c.y-py,0,py-c.y-c.h), d = dx*dx+dy*dy; if(d < bd){ bd=d; best=c; } });
+          if(best) hit.add(best);
+        });
+        where = [...hit].sort((a,b) => a.n-b.n).map(c => 'Board ' + c.n + ' - ' + c.name).join(' + ') || 'whole storyboard';
+      } else if(tab.deck){
+        where = (tab.deck.items && tab.deck.items[n.t] && tab.deck.items[n.t].name) || ('board ' + n.t);
+      } else {
+        const seconds = t => Number.isFinite(Number(t)) ? Number(t).toFixed(2) + 's' : 'unknown time';
+        where = seconds(n.t) + (n.t2 != null ? ' to ' + seconds(n.t2) : '');
+      }
+      const mk = markSummary(ms), pics = (n.atts || []).length;
+      lines.push('#' + (tabBase(tab)+i+1) + ' [' + where + ']' + (n.by ? ' (reviewer-kept note)' : '') + ' ' + (n.text || '') + (mk ? ' (marked with ' + mk + ')' : '') + (pics ? ' [' + pics + ' picture(s), not copied]' : ''));
+    });
+    sections.push(lines.join('\n'));
+  });
+  return sections.length ? 'Open session notes (open and closed tabs in this page; excludes done notes and saved archive)\n\n' + sections.join('\n\n---\n\n') : '';
+}
+
+/* ---------- a saved copy: one read-only page with every note and its marked frame ---------- */
+const esc = v => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+async function saveCopy(){
+  if(!S.loaded) return toast('Open a video or stills first');
+  if(!S.notes.length && !S.overall) return toast('No notes to save yet');
+  const btn = $('saveCopyBtn'); btn.disabled = true; video.pause(); const back = video.currentTime;
+  try{
+    const parts = [];
+    for(let i = 0; i < S.notes.length; i++){
+      const n = S.notes[i]; btn.textContent = `Frame ${i + 1}/${S.notes.length}…`;
+      const has = noteMarks(n.id).length || !video.deck, img = has ? await grabFrame(n) : '';
+      const where = video.deck ? boardName(n) : tcN(n);
+      parts.push(`<section class="${isOpen(n) ? '' : 'done'}"><h2><b>${NB() + i + 1}</b> ${esc(where)} <i>${isOpen(n) ? 'Open' : 'Done'}</i>${n.by ? ' <i>from Claude</i>' : ''}</h2>` +
+        `<p>${esc(n.text || '(no words, marks only)')}</p>` + (n.reply ? `<p class="reply">Claude: ${esc(n.reply)}</p>` : '') +
+        (img ? `<img src="${img}" alt="Marked frame for note ${NB() + i + 1}">` : '') +
+        ((n.atts || []).length ? `<div class="atts">${n.atts.map(a => `<img src="${esc(a)}" alt="Picture attached to the note">`).join('')}</div>` : '') + '</section>');
+    }
+    const when = new Date(), stamp = when.getFullYear() + '-' + String(when.getMonth() + 1).padStart(2, '0') + '-' + String(when.getDate()).padStart(2, '0');
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(S.name)} · notes</title><style>` +
+      'body{margin:0;background:#0b0b0b;color:#eee;font:15px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}main{max-width:980px;margin:0 auto;padding:28px 20px 60px}' +
+      'h1{font-size:22px;margin:0 0 4px}.meta{color:#999;margin:0 0 24px}section{border:1px solid #2a2a2a;border-radius:14px;padding:16px 18px;margin:0 0 16px;background:#141414}' +
+      'section.done{opacity:.6}h2{font-size:15px;margin:0 0 6px;font-weight:600}h2 b{display:inline-block;min-width:24px;height:24px;line-height:24px;text-align:center;border-radius:12px;background:#fff;color:#000;margin-right:6px;padding:0 6px}' +
+      'h2 i{font-style:normal;font-weight:400;color:#999;border:1px solid #333;border-radius:10px;padding:1px 8px;margin-left:6px;font-size:12px}p{margin:0 0 10px;white-space:pre-wrap}' +
+      '.reply{color:#bcd;border-left:2px solid #456;padding-left:10px}img{max-width:100%;height:auto;border-radius:8px;display:block}.atts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.atts img{max-width:240px}' +
+      `</style></head><body><main><h1>${esc(S.name)}</h1><p class="meta">Notes saved from Markup on ${esc(when.toLocaleString())}. A read-only copy: ${S.notes.length} note${S.notes.length === 1 ? '' : 's'}, ${S.notes.filter(isOpen).length} open.</p>` +
+      (S.overall ? `<section><h2>${video.deck ? 'Whole storyboard' : 'Whole video'}</h2><p>${esc(S.overall)}</p>${S.overallReply ? `<p class="reply">Claude: ${esc(S.overallReply)}</p>` : ''}</section>` : '') +
+      parts.join('') + '</main></body></html>';
+    const fname = S.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '_') + '_notes_' + stamp + '.html';
+    if(!LOCAL && window.claude && window.claude.use){   // the hosted page hands a file over through the platform, which asks the viewer first
+      const dl = await within(Promise.resolve(window.claude.use('downloads')).catch(() => null), 8000);
+      if(!dl) return toast('Saving a copy is not available in this view');
+      try{ await dl.save({ filename:fname, data:html }); toast('Saved copy: ' + fname); }
+      catch(e){ toast(e && e.code === 'declined' ? 'Not saved' : 'Could not save the copy here'); }
+      return;
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html], { type:'text/html' })); a.download = fname;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Saved copy downloaded: ' + a.download);
+  }catch(e){ toast('Could not make the saved copy'); }
+  finally{ btn.disabled = false; btn.textContent = 'Save copy'; seek(back); }
+}
+$('saveCopyBtn').onclick = saveCopy;
+$('copyBtn').onclick = () => { const value = noteScope === 'all' ? sessionNotesText() : (S.loaded ? notesText('', '') : ''); if(!value) return toast(noteScope === 'all' ? 'No open session notes to copy' : 'Open a video first'); navigator.clipboard.writeText(value).then(() => toast('Notes copied'), () => toast('Could not copy here')); };
+
+/* ---------- Claude's replies to notes ---------- */
+// Claude answers a note with reply.js; the reply is read here and shown on the note's card. A reply that says the
+// note is done marks it done, unless the reviewer changed the note's state after that.
+async function pollReplies(){
+  const tab = cur; if(!LOCAL || !tab || !tab.ready) return;
+  let all; try{ all = await (await fetch('replies?file=' + encodeURIComponent(tab.name), { cache:'no-store' })).json(); }catch(_){ return; }
+  if(tab !== cur || !all) return;
+  let changed = false;
+  S.notes.forEach(n => {
+    const r = all[n.id]; if(!r) return;
+    if(n.reply !== r.reply || n.replyAt !== r.at){ if(n.replyAt !== r.at) delete n.edited; n.reply = r.reply; n.replyAt = r.at; changed = true; }
+    if(r.done && isOpen(n) && (n.statusAt || 0) < r.at){ n.status = 'done'; n.statusAt = r.at; changed = true; }
+  });
+  const o = all.overall ? all.overall.reply : ''; if((S.overallReply || '') !== (o || '')){ S.overallReply = o || ''; changed = true; }
+  if(changed && !(document.activeElement && document.activeElement.isContentEditable)) renderAll();
+}
+if(LOCAL) setInterval(pollReplies, 4000);
+
+$('sendBtn').onclick = sendToClaude;
+$('mClose').onclick = () => $('modal').style.display = 'none';
+$('mCopy').onclick = async () => {
+  try{ await navigator.clipboard.writeText($('mText').value); }catch(_){ $('mText').select(); document.execCommand('copy'); }
+  toast('Copied — paste into Claude');
+};
+
+/* ---------- is Claude listening? ---------- */
+async function checkLive(){
+  if(!LOCAL){ $('live').className = 'live on'; $('live').textContent = '● Saves to this page'; return; }
+  let j = null; const chat = tabChat();
+  try{ j = await (await fetch('status?chat=' + encodeURIComponent(chat), { cache:'no-store' })).json(); }catch(_){}
+  if(chat !== tabChat()) return;
+  const on = !!(j && j.listening);
+  $('live').className = 'live' + (on || (j && chat) ? ' on' : '');
+  $('live').textContent = !j ? '○ Saver off' : on ? '● Goes to: ' + (j.label || 'the chat')
+    : chat ? '● Saves for: ' + (j.label || chat) : (j.chats || []).length ? '○ Pick a chat on send' : '○ No chat: notes are copied';
+}
+checkLive(); if(LOCAL) setInterval(checkLive, 3000);
+
+/* ---------- keep notes when the page is updated under you ---------- */
+// A new version of the published page reloads it. The video itself cannot be kept, so the notes
+// wait here and come back when the same video is opened again.
+let pending = null;
+const hot = window.claude && window.claude.hot;
+if(hot && hot.snapshot) hot.snapshot(() => ({ name:S.name, notes:S.notes, overall:S.overall, seq:S.seq, text:$('text').value,
+  marks:S.marks.map(m => { const c = Object.assign({}, m); delete c.editing; return c; }) }));
+if(hot && hot.ready) hot.ready(d => {
+  if(!d || !d.name || !((d.notes && d.notes.length) || d.overall || (d.marks && d.marks.length))) return;
+  pending = d; $('text').value = d.text || '';
+  toast('Open "' + d.name + '" again to get your notes back');
+});
+
+/* ---------- open a round by link ---------- */
+// http://localhost:4780/?open=cut.mp4  or  ?open=board_01.jpg,board_02.jpg  loads those files from the inbox folder
+// beside the saver, so a review round can be handed over as one link. A semicolon starts a new tab:
+// ?open=sheet_a.jpg;sheet_b.jpg;board_01.jpg,board_02.jpg  is three tabs (two sheets, then one two-page storyboard).
+async function openFromLink(){
+  const groups = (new URLSearchParams(location.search).get('open') || '').split(';').map(g => g.split(',').map(x => x.trim()).filter(Boolean)).filter(g => g.length);
+  const names = groups.flat();
+  if(!LOCAL || !names.length) return;
+  $('drop').querySelector('b').textContent = 'Opening the round…';
+  const files = [], byName = new Map();
+  for(const name of names){
+    try{
+      const r = await fetch('inbox/' + encodeURIComponent(name)); if(!r.ok) throw 0;
+      const b = await r.blob(); const f = new File([b], name, { type:b.type }); f.chat = LINK_CHAT; f.inbox = true; files.push(f); byName.set(name, f);
+      const g = await fetch('inbox/' + encodeURIComponent(name + '.notes.json'));
+      if(g.ok) try{ given.set(name, await g.json()); }catch(_){ toast('The notes left with ' + name + ' could not be read'); }
+    }catch(_){ toast('Could not open ' + name + ' from the inbox'); }
+  }
+  $('drop').querySelector('b').textContent = 'Drop a video or storyboard stills here';
+  for(const g of groups){                       // one tab per group, in the link's order
+    const fs = g.map(n => byName.get(n)).filter(Boolean);
+    fs.filter(f => f.type.startsWith('video/')).forEach(loadFile);
+    const pics = fs.filter(f => f.type.startsWith('image/')); if(pics.length) await loadStills(pics);
+  }
+}
+openFromLink();
+
+/* ---------- start ---------- */
+setTool('arrow');
+document.querySelector('.sw').click();
+document.querySelector('#speeds .sp[data-sp="1"]').classList.add('on');
+renderAll();
+</script>
+</body>
+</html>

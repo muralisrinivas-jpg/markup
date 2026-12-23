@@ -1,0 +1,4 @@
+# Saved reviews and review files hold frames from the videos being reviewed: never commit them.
+reviews/
+inbox/
+.DS_Store

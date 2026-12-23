@@ -1,0 +1,185 @@
+// MARKUP! — serves the review page and saves each "Send to Claude" as a numbered round.
+// Nothing is ever overwritten: reviews/<video>/round_01, round_02, ...
+const http = require('http'), fs = require('fs'), path = require('path');
+const ROOT = __dirname, OUT = path.join(ROOT, 'reviews'), PORT = process.env.PORT || 4780;
+
+// Each Claude chat that hands a round over waits for that round only: its watcher (listen.sh <chat id>)
+// touches reviews/.chats/<id> every second while it waits and takes sends from reviews/.outbox/<id>/.
+// A send goes to the chat named in the round's link (&chat=<id>), never to another chat.
+const OUTBOX = path.join(OUT, '.outbox'), CHATS = path.join(OUT, '.chats');
+const chatId = v => String(v || '').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 40);
+function listening(id) {
+  try { return !!id && Date.now() - fs.statSync(path.join(CHATS, id)).mtimeMs < 5000; } catch (e) { return false; }
+}
+function label(id) {
+  for (const f of [path.join(CHATS, id), path.join(OUTBOX, id, 'name')])   // the name stays known after the chat stops waiting
+    try { const t = fs.readFileSync(f, 'utf8').trim().slice(0, 60); if (t) return t; } catch (e) {}
+  return id;
+}
+// The chats a hand-opened review can be sent to: any chat that is waiting now, and any that gave its
+// name (take.sh or listen.sh) in the last 14 days. No chat has to keep a command running.
+function waiting() {
+  const ids = new Set();
+  try { fs.readdirSync(CHATS).forEach(f => { if (!f.startsWith('.') && listening(f)) ids.add(f); }); } catch (e) {}
+  try { fs.readdirSync(OUTBOX).forEach(f => { try { if (!f.startsWith('.') && Date.now() - fs.statSync(path.join(OUTBOX, f, 'name')).mtimeMs < 14 * 864e5) ids.add(f); } catch (e) {} }); } catch (e) {}
+  return [...ids].map(id => ({ id, label: label(id), listening: listening(id) }));
+}
+
+// Work in progress is kept per file in reviews/.state/<name>.json (notes, marks, whole-video box, place), written by the
+// page as the reviewer works, so a reload or a reopened file has everything back. Claude's replies to notes sit beside it
+// in <name>.replies.json, written by reply.js; the page only reads that one, so neither side can wipe the other's words.
+const STATE = path.join(OUT, '.state');
+const safe = v => String(v || '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^\.+/, '').slice(0, 120);
+function readJson(file) { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return '{}'; } }
+function writeState(name, body) {
+  JSON.parse(body);                                   // refuse anything that is not JSON
+  fs.mkdirSync(STATE, { recursive: true });
+  const file = path.join(STATE, name + '.json'), tmp = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, body); fs.renameSync(tmp, file);
+}
+// Rounds of one cut in inbox/: part2_r06.mp4, part2_r07.mp4 … are versions of the same thing.
+const ROUND = /^(.*?)([_-]?r)(\d+)(\.[A-Za-z0-9]+)$/;
+// A storyboard round is a set of pictures with the round in the middle of the name: p1_r02_board_01.jpg, p1_r02_board_02.jpg …
+const SET = /^(.*?[_-])r(\d+)([_-].+)\.(jpe?g|png|webp|gif)$/i;
+function versions(name) {
+  const m = ROUND.exec(name);
+  if (!m) {
+    const g = SET.exec(name); if (!g) return [];
+    try {
+      const rounds = {};
+      fs.readdirSync(path.join(ROOT, 'inbox')).forEach(f => { const x = SET.exec(f); if (x && x[1] === g[1]) (rounds[+x[2]] = rounds[+x[2]] || { round: 'r' + x[2], names: [] }).names.push(f); });
+      return Object.keys(rounds).map(Number).sort((a, b) => a - b).map(k => {
+        const r = rounds[k]; r.names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })); r.name = r.names[0]; return r; });
+    } catch (e) { return []; }
+  }
+  try {
+    return fs.readdirSync(path.join(ROOT, 'inbox')).map(f => ({ f, x: ROUND.exec(f) }))
+      .filter(o => o.x && o.x[1] === m[1] && o.x[4].toLowerCase() === m[4].toLowerCase())
+      .sort((a, b) => +a.x[3] - +b.x[3]).map(o => ({ name: o.f, round: 'r' + o.x[3] }));
+  } catch (e) { return []; }
+}
+
+function save(data) {
+  const stem = String(data.video || 'video').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 60) || 'video';
+  const base = path.join(OUT, stem);
+  fs.mkdirSync(base, { recursive: true });
+  let r = 1;
+  while (fs.existsSync(path.join(base, 'round_' + String(r).padStart(2, '0')))) r++;
+  const dir = path.join(base, 'round_' + String(r).padStart(2, '0'));
+  fs.mkdirSync(dir);
+  const chat = chatId(data.chat); data.chat = chat;
+
+  const md = [`# Review notes: ${data.video}`, '',
+    data.kind === 'stills'
+      ? `Round ${r} · ${data.notes.length} notes · storyboard stills`
+      : `Round ${r} · ${data.notes.length} notes · ${data.width}×${data.height} · timecodes at ${data.fps} fps`, ''];
+  if (data.overall) md.push('## Whole video', '', data.overall, '');
+  data.notes.forEach(n => {
+    const file = 'frame_' + String(n.n).padStart(2, '0') + '.jpg';
+    const m = /^data:image\/jpeg;base64,(.+)$/.exec(n.image || '');
+    if (m) fs.writeFileSync(path.join(dir, file), Buffer.from(m[1], 'base64'));
+    delete n.image; n.frame = file;
+    const pics = (Array.isArray(n.pics) ? n.pics : []).map((p, k) => {         // pictures the reviewer pasted into the note
+      const pm = /^data:image\/(jpeg|png|gif|webp);base64,(.+)$/.exec(p || ''); if (!pm) return '';
+      const pf = 'note_' + String(n.n).padStart(2, '0') + '_pic_' + (k + 1) + '.' + (pm[1] === 'jpeg' ? 'jpg' : pm[1]);
+      fs.writeFileSync(path.join(dir, pf), Buffer.from(pm[2], 'base64')); return pf;
+    }).filter(Boolean);
+    delete n.pics; if (pics.length) n.pictures = pics;
+    const counts = {};
+    n.marks.forEach(k => counts[k.type] = (counts[k.type] || 0) + 1);
+    const marks = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ') || 'none';
+    const by = n.by ? ' · Claude\'s own note, kept by the reviewer' : '';
+    md.push((n.file ? `## ${n.n}. ${n.timecode} · ${n.file}` : `## ${n.n}. ${n.timecode} (${n.t.toFixed(2)} s)`) + by, '', n.text, '', `Marks: ${marks} · Frame: ${file}` + (pics.length ? ` · Pictures from the reviewer: ${pics.join(', ')}` : ''), '');
+  });
+  fs.writeFileSync(path.join(dir, 'notes.md'), md.join('\n'));
+  fs.writeFileSync(path.join(dir, 'notes.json'), JSON.stringify(data, null, 2));
+  if (chat) {                       // no chat named: the round is only saved, the page gives the text to paste
+    fs.mkdirSync(path.join(OUTBOX, chat), { recursive: true });
+    fs.writeFileSync(path.join(OUTBOX, chat, Date.now() + '.txt'), dir + '\n');
+  }
+  return { dir, chat };
+}
+
+http.createServer((req, res) => {
+  if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?') || req.url === '/index.html')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return fs.createReadStream(path.join(ROOT, 'index.html')).pipe(res);
+  }
+  // A round handed over by link: files Claude put in inbox/ are served to the page (?open=name). Plain names only.
+  if (req.method === 'GET' && req.url.startsWith('/inbox/')) {
+    const name = path.basename(decodeURIComponent(req.url.slice(7).split('?')[0]));
+    const file = path.join(ROOT, 'inbox', name);
+    if (!name || name.startsWith('.') || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end('Not found'); }
+    const types = { '.mp4':'video/mp4', '.mov':'video/quicktime', '.webm':'video/webm', '.m4v':'video/mp4', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.png':'image/png', '.webp':'image/webp', '.gif':'image/gif', '.json':'application/json' };
+    res.writeHead(200, { 'Content-Type': types[path.extname(name).toLowerCase()] || 'application/octet-stream', 'Content-Length': fs.statSync(file).size, 'Cache-Control': 'no-store' });
+    return fs.createReadStream(file).pipe(res);
+  }
+  const q = new URL(req.url, 'http://x');
+if (req.method === 'GET' && q.pathname === '/archive') {
+  const entries = []; let skipped = 0, badNotes = 0, replyIssues = 0, files = [];
+  try { files = fs.readdirSync(STATE, { withFileTypes:true }); } catch (e) { if (e.code !== 'ENOENT') { res.writeHead(500); return res.end('Archive unavailable'); } }
+  for (const item of files) {
+    if (!item.isFile() || !item.name.endsWith('.json') || item.name.endsWith('.replies.json')) continue;
+    try {
+      const file = path.join(STATE, item.name), stat = fs.statSync(file);
+      if (stat.size > 50 * 1024 * 1024) throw Error('state too large');
+      const st = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!st || !st.v || typeof st.name !== 'string' || !Array.isArray(st.notes)) throw Error('invalid state');
+      let replies = {};
+      try { const r = JSON.parse(fs.readFileSync(path.join(STATE, item.name.slice(0, -5) + '.replies.json'), 'utf8')); if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('invalid replies'); replies = r; } catch (e) { if (e.code !== 'ENOENT') replyIssues++; }
+      const notes = [];
+      for (const n of st.notes) {
+        if (!n || typeof n !== 'object') { badNotes++; continue; }
+        const r = replies[n.id] && typeof replies[n.id] === 'object' ? replies[n.id] : {};
+        const done = n.status === 'done' || (r.done && (n.statusAt || 0) < r.at);
+        notes.push({ t:Number.isFinite(n.t) ? n.t : null, t2:Number.isFinite(n.t2) ? n.t2 : null, text:typeof n.text === 'string' ? n.text : '', status:done ? 'done' : 'open', reply:typeof r.reply === 'string' ? r.reply : (typeof n.reply === 'string' ? n.reply : ''), pictures:Array.isArray(n.atts) ? n.atts.length : 0 });
+      }
+      entries.push({ name:st.name, notes, overall:typeof st.overall === 'string' ? st.overall : '', overallReply:replies.overall && typeof replies.overall.reply === 'string' ? replies.overall.reply : '', draft:!!st.text, marks:Array.isArray(st.marks) ? st.marks.length : 0, updated:stat.mtimeMs });
+    } catch (_) { skipped++; }
+  }
+  res.writeHead(200, { 'Content-Type':'application/json', 'Cache-Control':'no-store' }); return res.end(JSON.stringify({entries, skipped, badNotes, replyIssues}));
+}
+
+  if (q.pathname === '/state' || q.pathname === '/replies') {
+    const name = safe(q.searchParams.get('file'));
+    if (!name) { res.writeHead(400); return res.end('file?'); }
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(readJson(path.join(STATE, name + (q.pathname === '/replies' ? '.replies.json' : '.json'))));
+    }
+    if (q.pathname === '/state' && (req.method === 'POST' || req.method === 'PUT')) {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        try { writeState(name, Buffer.concat(chunks).toString('utf8')); res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"ok":true}'); }
+        catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: String(e.message || e) })); }
+      });
+      return;
+    }
+  }
+  if (req.method === 'GET' && q.pathname === '/versions') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(versions(path.basename(q.searchParams.get('name') || ''))));
+  }
+  if (req.method === 'GET' && req.url.startsWith('/status')) {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    const id = chatId(new URL(req.url, 'http://x').searchParams.get('chat'));
+    return res.end(JSON.stringify({ chat: id, label: id ? label(id) : '', listening: listening(id), chats: waiting() }));
+  }
+  if (req.method === 'POST' && req.url === '/send') {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      try {
+        const { dir, chat } = save(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, folder: dir, chat, label: chat ? label(chat) : '', listening: listening(chat) }));
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+      }
+    });
+    return;
+  }
+  res.writeHead(404); res.end('Not found');
+}).listen(PORT, '127.0.0.1', () => console.log(`MARKUP! running at http://localhost:${PORT}`));
