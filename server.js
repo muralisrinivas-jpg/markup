@@ -100,6 +100,17 @@ function save(data) {
   return { dir, chat };
 }
 
+let fullWin = null;                // the full-screen window's process, while one is open (see /fullwindow)
+function browserForWindow() {
+  const pf = process.env['PROGRAMFILES'] || 'C:\\Program Files', pf86 = process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', la = process.env.LOCALAPPDATA || '';
+  const list = process.platform === 'darwin' ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser', '/Applications/Chromium.app/Contents/MacOS/Chromium']
+    : process.platform === 'win32' ? [pf + '\\Google\\Chrome\\Application\\chrome.exe', pf86 + '\\Google\\Chrome\\Application\\chrome.exe', la + '\\Google\\Chrome\\Application\\chrome.exe',
+      pf86 + '\\Microsoft\\Edge\\Application\\msedge.exe', pf + '\\Microsoft\\Edge\\Application\\msedge.exe']
+    : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'];
+  return list.find(p => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || null;
+}
+const OPENS = [];                 // files waiting for an open page to take them as tabs (see /open)
 http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?') || req.url === '/index.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -156,6 +167,58 @@ if (req.method === 'GET' && q.pathname === '/archive') {
       });
       return;
     }
+  }
+  // One Markup page for everything: a chat asks here first (open.sh). A page that is already open collects the files
+  // within a couple of seconds (GET /opens) and adds them as tabs; the chat is told whether one did, and opens a page
+  // by link only when none did. A page in view is served at once, a hidden one after a short wait.
+  if (req.method === 'GET' && q.pathname === '/opens') {
+    const now = Date.now(), inView = q.searchParams.get('visible') === '1';
+    const it = OPENS.find(o => !o.taken && (inView || now - o.at > 2000));
+    if (it) it.taken = true;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(it ? { open: it.open, chat: it.chat } : {}));
+  }
+  if (req.method === 'GET' && q.pathname === '/open') {
+    const open = (q.searchParams.get('files') || '').replace(/[^A-Za-z0-9._ ,;()@+-]+/g, '').slice(0, 4000);
+    const it = { open, chat: chatId(q.searchParams.get('chat')), at: Date.now(), taken: false };
+    if (!open) { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: 'no files named' })); }
+    OPENS.push(it);
+    const t0 = Date.now(), iv = setInterval(() => {
+      if (!it.taken && Date.now() - t0 < 5000) return;
+      clearInterval(iv); OPENS.splice(OPENS.indexOf(it), 1);        // not taken: forgotten, so a page opened by link next does not open it twice
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ ok: true, taken: it.taken }));
+    }, 100);
+    return;
+  }
+  // Full screen where the page's browser gives none (Claude's browser pane): the page asks for the open file in a
+  // window of its own that covers the whole screen. It is a Chrome or Edge window with no browser bars, with its own
+  // small profile under reviews/, started and stopped here. The page asks /fullwindow/status to know when it has closed.
+  if (req.method === 'GET' && q.pathname === '/fullwindow/status') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ open: !!fullWin }));
+  }
+  if (req.method === 'GET' && q.pathname === '/fullwindow/close') {
+    if (fullWin) { try { fullWin.kill(); } catch (e) {} }
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify({ ok: true }));
+  }
+  if (req.method === 'GET' && q.pathname === '/fullwindow') {
+    const open = (q.searchParams.get('open') || '').replace(/[^A-Za-z0-9._ ,()@+-]+/g, '').slice(0, 4000);
+    const bin = browserForWindow(), num = v => Math.round(Number(v) || 0);
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    if (!open || !bin) return res.end(JSON.stringify({ ok: false, error: open ? 'no Chrome or Edge found' : 'no file named' }));
+    if (fullWin) { try { fullWin.kill(); } catch (e) {} }
+    const url = `http://localhost:${PORT}/?open=${encodeURIComponent(open)}&chat=${chatId(q.searchParams.get('chat'))}&fs=1`;
+    try {
+      const child = require('child_process').spawn(bin, [`--app=${url}`, '--start-fullscreen', `--user-data-dir=${path.join(OUT, '.fullwindow')}`,
+        `--window-position=${num(q.searchParams.get('x'))},${num(q.searchParams.get('y'))}`, '--no-first-run', '--no-default-browser-check',
+        '--autoplay-policy=no-user-gesture-required'], { stdio: 'ignore' });
+      fullWin = child;
+      child.on('exit', () => { if (fullWin === child) fullWin = null; });
+      child.on('error', () => { if (fullWin === child) fullWin = null; });
+      return res.end(JSON.stringify({ ok: true }));
+    } catch (e) { return res.end(JSON.stringify({ ok: false, error: String(e.message || e) })); }
   }
   if (req.method === 'GET' && q.pathname === '/versions') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });

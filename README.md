@@ -74,6 +74,7 @@ Timecodes assume 25 fps. Change the **fps** box if your video is different.
 | Where you are | Zoomed in past the window, a small map appears in the corner: click or drag in it to move. The picture pixel under the pointer shows bottom-left (on a storyboard: the board and its own pixel) |
 | Reorder and reopen tabs | Drag a tab along the row. A closed tab waits in **Closed tabs** until the page reloads; its notes are saved either way |
 | Storyboard rounds | Pictures named `<name>_r01_<board>.jpg`, `<name>_r02_<board>.jpg` are rounds of one storyboard, with the same Version list as videos |
+| A small window | When the window is narrow, the page becomes one column: top bar, tools, picture, **timeline**, then the notes. The timeline is always right under the picture, at any window size |
 | A new round arrives | When a newer round of the open file is put in `inbox/`, the page says so within a few seconds, with **Open**. It never switches by itself |
 
 ### Full screen: what has been checked
@@ -85,6 +86,19 @@ Timecodes assume 25 fps. Change the **fps** box if your video is different.
   from the top of the screen is the likely cause).
 - **Where the browser refuses its own full screen** (the app's built-in browser, a headless browser): the
   window-filling view, with both buttons, Esc and F, checked with real clicks and keys.
+- **Claude's own browser pane (24 Dec 2026):** the pane refuses full screen for every page (the request comes back as
+  an error, even on a real click), and no page can override that. So there **Full screen opens the file in a window of
+  its own that covers the whole monitor**: the saver starts a Chrome or Edge window with no browser bars
+  (`/fullwindow` in `server.js`), on the monitor the page is on, with the picture and the notes. The page in the pane
+  waits behind a cover and saves nothing for that file meanwhile. Esc, F or **Exit full screen** in that window saves
+  the work and closes it; the pane then reads the file's notes again and stands at the same moment. **Bring it back
+  here** on the cover closes the window from the pane. That window keeps a small browser profile of its own in
+  `reviews/.fullwindow/`.
+  - Checked on the lead's Mac: a video and a two-board storyboard open on the monitor the pane is on; a note and the
+    moment changed there come back to the pane; Esc in that window asks the saver to close it.
+  - Where no Chrome or Edge is installed, or the file was dropped in and is not in `inbox/`, the picture fills the pane
+    instead (top bar, timeline and notes step aside; **Notes** brings the notes back; **M** opens them).
+  - Not checked: Windows, Edge, and typing notes by hand in that window through a whole review.
 - **Not checked:** native full screen with a video and notes open, and browsers other than the one used on that Mac.
 
 ## Open a round by link
@@ -98,6 +112,20 @@ http://localhost:4780/?open=looks.jpg;contacts.jpg;board_01.jpg,board_02.jpg    
 ```
 
 Claude does this when it hands over a round. `inbox/` is in `.gitignore` too.
+
+### One Markup page for everything (`open.sh`)
+
+A second link would open a second Markup page. To add files to the page that is already open instead:
+
+```
+./open.sh <chat id> "looks.jpg;contacts.jpg;part2_r07.mp4"      (the same form as a link's ?open=)
+```
+
+- **A Markup page is open:** within about two seconds it adds the files as new tabs and shows them. Each tab keeps the
+  chat id it was sent with, so notes from tabs of different chats still go to their own chats. A file that is already a
+  tab is shown, not opened twice. The script says `added` and prints the link for the message.
+- **No page is open:** it says so and prints the link to open (exit code 3). Nothing keeps running.
+- A page in view is asked first; a hidden one gets the files only if no page in view took them within two seconds.
 
 ### Notes from Claude, already in the file
 

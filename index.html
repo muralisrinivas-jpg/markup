@@ -269,6 +269,15 @@
   body.full > header, body.full > .timeline{display:none}
   .fsexit{display:none} body.full .fsexit{display:inline-flex}
   body.full.nativefs{padding-top:40px}
+  /* the browser refused its own full screen (an app's built-in browser): the picture takes the whole window and the
+     notes fold away behind the Notes button, so full screen is still a clearly bigger picture */
+  .fsnotes{display:none} body.full.inpage .fsnotes{display:inline-flex}
+  /* while this file is shown in the full-screen window, this page waits behind a cover */
+  .popcover{position:fixed; inset:0; z-index:60; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:rgba(8,8,8,.94); color:#fff; font-size:15px; text-align:center; padding:24px}
+  .popcover b{font-size:19px} .popcover span{color:var(--muted); max-width:520px; line-height:1.5}
+  body.full.inpage:not(.notes) main{grid-template-columns:minmax(0,1fr)}
+  body.full.inpage:not(.notes) main > .right{display:none}
   body.full .mbar .label, body.full #fps{display:none}     /* room for the exit button on one row */
   .pix{position:absolute; left:10px; bottom:8px; z-index:3; font-family:var(--mono); font-size:11px; color:#ddd; white-space:nowrap; pointer-events:none; background:rgba(0,0,0,.55); padding:1px 6px; border-radius:4px}
   .pix:empty{display:none}
@@ -302,11 +311,17 @@
   .mbar{row-gap:8px}
   @media (max-width:1100px){ main{grid-template-columns:minmax(0,1fr) 290px} }
   @media (max-width:860px){
-    body:not(.full){height:auto; min-height:100%; overflow:visible; grid-template-rows:auto auto auto}
+    /* one column, in this order: top bar, tools, player, timeline, notes. main steps aside so the timeline (its sibling)
+       can sit between the player and the notes: the timeline is always right under the picture. */
+    body:not(.full){height:auto; min-height:100%; overflow:visible; grid-template-columns:minmax(0,1fr); grid-template-rows:none; grid-auto-rows:auto}
+    body:not(.full) main{display:contents}
+    body:not(.full) > header{order:0}
+    body:not(.full) .tools{order:1; grid-column:1; grid-row:auto}
+    body:not(.full) main > .monitor{order:2; grid-column:1; grid-row:auto}
+    body:not(.full) > .timeline{order:3}
     body:not(.full) > header{height:auto; min-height:48px; flex-wrap:wrap; row-gap:6px; padding-top:6px; padding-bottom:6px; border-radius:26px}
-    body:not(.full) main{grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto}
     body:not(.full) .monitor{grid-template-rows:auto max(260px,56vh) auto}
-    body:not(.full) main > .right{grid-column:1; grid-row:3; grid-template-rows:auto auto auto}
+    body:not(.full) main > .right{order:4; grid-column:1; grid-row:auto; grid-template-rows:auto auto auto}
     body:not(.full) #notes{max-height:60vh}
     .hint{display:none}
   }
@@ -314,6 +329,7 @@
 </head>
 <body>
 
+<div class="popcover" id="popCover"><b>Open in the full-screen window</b><span>This file is on your whole screen now, with its notes. Press Esc or Exit full screen there to come back here. Notes you write there are kept.</span><button class="btn add" id="popBack">Bring it back here</button></div>
 <header>
   <div class="logo">Markup<small>by Rolxx</small></div>
   <div class="file" id="fileName">No video loaded</div>
@@ -385,6 +401,7 @@
         <button class="tbtn" id="nmBtn" title="Go to next marker (↓)"><svg viewBox="0 0 24 24"><path d="M15 6v12l7-6zM3 5h9v9l-4.5 5L3 14z"/></svg></button>
         <button class="tbtn" id="fwdBtn" title="Forward 5 seconds">+5s</button>
         <button class="btn fsexit" id="fsExit" title="Leave full screen (Esc or F)">Exit full screen</button>
+        <button class="btn fsnotes" id="fsNotes" title="Show or hide the notes beside the picture (M opens them to write a note)">Notes</button>
         <button class="tbtn" id="inBtn" title="Start a note that covers a range here (I). Move to where it ends, then add the note">In</button>
       </div>
       <div class="group" id="speeds">
@@ -639,6 +656,7 @@ function notSaved(){
 }
 $('saveChip').onclick = () => { if(!saveBad || !S.loaded) return; navigator.clipboard.writeText(notesText('', '')).then(() => toast('Notes copied. Paste them somewhere safe'), () => toast('Could not copy here: use Copy notes')); };
 async function persist(tab, body){
+  if(tab === popped) return;                               // the full-screen window is saving this file now
   if(body === tab.lastSaved) return;
   if(!LOCAL && body === tab.failed) return;                  // the same unsaved work: the status already says so
   const place = b => b.replace(/"z":[^,]+,"tx":[^,]+,"ty":[^,]+,"t":[^}]+}$/, '}');
@@ -946,20 +964,69 @@ stageWrap.addEventListener('pointerdown', e => {
 // browser's own full screen is asked for as well. Where the browser refuses that (inside another page or an app's
 // built-in browser), the window-filling view still works. Esc, F or the button leaves it.
 const nativeFs = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+// Where the browser gives no full screen of its own, the full view goes one step further inside the window (see the CSS).
+let inpageT = 0;
+// Where the browser gives no full screen of its own (Claude's browser pane refuses it), Full screen hands the open file
+// to the saver, which shows it in a window of its own over the whole screen (fs=1 in its link). This page waits behind
+// a cover and saves nothing for that file meanwhile; when that window closes, it reads the file's notes again.
+const FSWIN = new URLSearchParams(location.search).get('fs') === '1';
+let popped = null, popT = 0;
+async function popOut(){
+  const tab = cur; if(FSWIN || !LOCAL || !tab || !tab.inbox || popped) return false;
+  video.pause(); stash(); clearTimeout(saveT); await doSave();
+  const names = tab.deck ? (tab.deck.cells || tab.deck.items || []).map(x => x.name).filter(Boolean) : [tab.name];
+  if(!names.length || names.some(n => /[;,&]/.test(n))) return false;
+  const q = new URLSearchParams({ open:names.join(','), chat:tab.chat || '', x:String(Math.round(window.screenX || 0)), y:String(Math.round(window.screenY || 0)) });
+  let j = null; try{ j = await (await fetch('fullwindow?' + q, { cache:'no-store' })).json(); }catch(_){}
+  if(!j || !j.ok) return false;
+  popped = tab; showFull(false); $('popCover').style.display = 'flex';
+  clearInterval(popT); let since = Date.now();
+  popT = setInterval(async () => {
+    try{ const st = await (await fetch('fullwindow/status', { cache:'no-store' })).json(); if(!st.open && Date.now() - since > 1500) comeBack(); }catch(_){}
+  }, 800);
+  return true;
+}
+async function comeBack(){
+  const tab = popped; if(!tab) return; clearInterval(popT);
+  const st = await loadState(tab.name);
+  popped = null; $('popCover').style.display = 'none';
+  if(st && tabs.includes(tab)){ applyState(tab, st); tab.lastSaved = JSON.stringify(st); if(tab === cur){ const vs = tab.versions; cur = null; activate(tab); tab.versions = vs; renderTabs(); } }
+}
+$('popBack').addEventListener('click', async () => { try{ await fetch('fullwindow/close', { cache:'no-store' }); }catch(_){} setTimeout(comeBack, 700); });
+async function leaveWindow(){              // in the full-screen window: keep the work, then ask the saver to close this window
+  stash(); clearTimeout(saveT); try{ await doSave(); }catch(_){}
+  try{ await fetch('fullwindow/close', { cache:'no-store' }); }catch(_){}
+}
+function noNative(){                       // the browser gave no full screen: its own window if the saver can make one, else fill this one
+  clearTimeout(inpageT);
+  if(FSWIN || popped || !document.body.classList.contains('full') || nativeFs() || document.body.classList.contains('inpage')) return;
+  document.body.classList.add('inpage'); fit();          // at once, so the press shows; replaced by the window when it opens
+  popOut().then(ok => { if(!ok && document.body.classList.contains('full')) toast('The whole screen needs Chrome or Edge on this computer. The picture fills this window instead'); });
+}
+['fullscreenerror','webkitfullscreenerror'].forEach(ev => document.addEventListener(ev, noNative));
+function fullNotes(on){
+  if(!document.body.classList.contains('inpage')) return;
+  on = typeof on === 'boolean' ? on : !document.body.classList.contains('notes');
+  document.body.classList.toggle('notes', on); $('fsNotes').classList.toggle('on2', on); setTimeout(fit, 0);
+}
 function showFull(on){
   document.body.classList.toggle('full', on);
+  if(!on){ clearTimeout(inpageT); document.body.classList.remove('inpage','notes'); $('fsNotes').classList.remove('on2'); }
   ['fsBtn','fsExit'].forEach(id => $(id).classList.toggle('on2', on)); $('fsBtn').textContent = on ? 'Exit full screen' : 'Full screen';
   setTimeout(fit, 0);
 }
 // The button always acts on what is really on screen: if the view is full (the window-filling view, the browser's own
 // full screen, or both), a click leaves it; it can never switch full screen back on while the browser is still in it.
 function fullScreen(on){
+  if(FSWIN){ if(on !== true) leaveWindow(); return; }      // this window is the full screen: leaving it closes it
   const active = document.body.classList.contains('full') || !!nativeFs();
   on = typeof on === 'boolean' ? on : !active;
   if(on){
     showFull(true);
     const el = document.documentElement, ask = el.requestFullscreen || el.webkitRequestFullscreen;
     try{ if(!nativeFs() && ask){ const p = ask.call(el); if(p && p.catch) p.catch(() => {}); } }catch(_){}
+    clearTimeout(inpageT);
+    inpageT = setTimeout(noNative, 600);                 // no full screen came, and no error either
     return;
   }
   if(!nativeFs()) return showFull(false);
@@ -983,8 +1050,10 @@ let fsPressAt = 0;
   });
 });
 let wasFs = false;
+$('fsNotes').addEventListener('click', () => fullNotes());
 ['fullscreenchange','webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => {
   const now = !!nativeFs(); if(wasFs && !now) showFull(false); wasFs = now;
+  if(now){ clearTimeout(inpageT); document.body.classList.remove('inpage','notes'); }
   document.body.classList.toggle('nativefs', now);       // in the browser's own full screen the top row sits a little lower, clear of the screen's top edge
 }));
 stageWrap.addEventListener('wheel', e => {
@@ -1596,7 +1665,7 @@ document.addEventListener('keydown', e => {
   else if(k === 'v'){ setTool('select'); }
   else if(k === 'p'){ setTool('pen'); }
   else if(k === 't'){ setTool('text'); }
-  else if(k === 'm'){ e.preventDefault(); video.pause(); $('text').focus(); }
+  else if(k === 'm'){ e.preventDefault(); video.pause(); fullNotes(true); $('text').focus(); }
   else if(k === 'k'){ video.pause(); }
   else if(k === 'l'){ if(!S.loaded) return; video.paused ? video.play() : shuttle(1); }
   else if(k === 'j'){ shuttle(-1); }
@@ -1946,8 +2015,15 @@ if(hot && hot.ready) hot.ready(d => {
 // http://localhost:4780/?open=cut.mp4  or  ?open=board_01.jpg,board_02.jpg  loads those files from the inbox folder
 // beside the saver, so a review round can be handed over as one link. A semicolon starts a new tab:
 // ?open=sheet_a.jpg;sheet_b.jpg;board_01.jpg,board_02.jpg  is three tabs (two sheets, then one two-page storyboard).
-async function openFromLink(){
-  const groups = (new URLSearchParams(location.search).get('open') || '').split(';').map(g => g.split(',').map(x => x.trim()).filter(Boolean)).filter(g => g.length);
+// The same files can also arrive later, for a page that is already open (see takeOpens below): then they join it as
+// more tabs, each keeping the chat its own link named, and a file that is already a tab is shown, not opened twice.
+async function openSpec(spec, chat, isLater){
+  let groups = String(spec || '').split(';').map(g => g.split(',').map(x => x.trim()).filter(Boolean)).filter(g => g.length);
+  if(isLater){
+    const open = groups.map(g => tabs.find(t => t.inbox && (t.name === g[0] || vkey(t) === g[0])));
+    const have = open.find(Boolean); groups = groups.filter((g, i) => !open[i]);
+    if(have && !groups.length){ activate(have); return toast(have.name + ' is already open'); }
+  }
   const names = groups.flat();
   if(!LOCAL || !names.length) return;
   $('drop').querySelector('b').textContent = 'Opening the round…';
@@ -1955,7 +2031,7 @@ async function openFromLink(){
   for(const name of names){
     try{
       const r = await fetch('inbox/' + encodeURIComponent(name)); if(!r.ok) throw 0;
-      const b = await r.blob(); const f = new File([b], name, { type:b.type }); f.chat = LINK_CHAT; f.inbox = true; files.push(f); byName.set(name, f);
+      const b = await r.blob(); const f = new File([b], name, { type:b.type }); f.chat = chat; f.inbox = true; files.push(f); byName.set(name, f);
       const g = await fetch('inbox/' + encodeURIComponent(name + '.notes.json'));
       if(g.ok) try{ given.set(name, await g.json()); }catch(_){ toast('The notes left with ' + name + ' could not be read'); }
     }catch(_){ toast('Could not open ' + name + ' from the inbox'); }
@@ -1966,8 +2042,25 @@ async function openFromLink(){
     fs.filter(f => f.type.startsWith('video/')).forEach(loadFile);
     const pics = fs.filter(f => f.type.startsWith('image/')); if(pics.length) await loadStills(pics);
   }
+  if(isLater && names.length) toast(groups.length > 1 ? groups.length + ' new tabs opened' : 'Opened ' + groups[0][0] + (groups[0].length > 1 ? ' and ' + (groups[0].length - 1) + ' more' : ''));
 }
-openFromLink();
+openSpec(new URLSearchParams(location.search).get('open'), LINK_CHAT, false);
+if(FSWIN){ document.body.classList.add('fswin'); showFull(true); }
+
+/* ---------- one Markup page for everything ---------- */
+// A chat that has more to review asks the saver first (open.sh). A page that is already open takes those files here and
+// adds them as tabs, so sheets, storyboards and cuts gather in one page and no second Markup page opens. A page in view
+// is asked first; a hidden one only gets the files when no page in view took them.
+let takingOpens = false;
+async function takeOpens(){
+  if(!LOCAL || FSWIN || popped || takingOpens) return; takingOpens = true;
+  try{
+    const j = await (await fetch('opens?visible=' + (document.visibilityState === 'visible' ? 1 : 0), { cache:'no-store' })).json();
+    if(j && j.open){ const chat = String(j.chat || '').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 40); await openSpec(j.open, chat, true); try{ window.focus(); }catch(_){} }
+  }catch(_){}
+  takingOpens = false;
+}
+if(LOCAL) setInterval(takeOpens, 1500);
 
 /* ---------- start ---------- */
 setTool('arrow');
