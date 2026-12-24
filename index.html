@@ -2107,7 +2107,7 @@ let takingOpens = false;
 async function takeOpens(){
   if(!LOCAL || FSWIN || popped || takingOpens || BUSY) return; takingOpens = true;
   try{
-    const j = await (await fetch('opens?visible=' + (onScreen() ? 1 : 0), { cache:'no-store' })).json();
+    const j = await (await fetch('opens?seen=' + (onScreen() ? 1 : 0), { cache:'no-store' })).json();
     if(j && j.open){ const chat = String(j.chat || '').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 40); QUIET_ADD = true; try{ await openSpec(j.open, chat, true); } finally { QUIET_ADD = false; } try{ window.focus(); }catch(_){} }
   }catch(_){}
   takingOpens = false;

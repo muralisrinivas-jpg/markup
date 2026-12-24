@@ -185,7 +185,7 @@ if (req.method === 'GET' && q.pathname === '/archive') {
   // within a couple of seconds (GET /opens) and adds them as tabs; the chat is told whether one did, and opens a page
   // by link only when none did. A page in view is served at once, a hidden one after a short wait.
   if (req.method === 'GET' && q.pathname === '/opens') {
-    const now = Date.now(), inView = q.searchParams.get('visible') === '1';
+    const now = Date.now(), inView = q.searchParams.get('seen') === '1';      // 'seen' (25 Dec 2026): a page loaded before that date still sends the old 'visible', claims to be in view when it is not, and so gets nothing
     const it = inView && OPENS.find(o => !o.taken);      // only a page that is on screen right now takes files: a hidden page (another chat's pane, a background tab) would swallow them unseen
     if (it) it.taken = true;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
