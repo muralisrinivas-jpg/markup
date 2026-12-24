@@ -18,7 +18,11 @@ if (which !== 'all') {
 }
 const state = path.join(__dirname, 'reviews', '.state'); fs.mkdirSync(state, { recursive: true });
 const file = path.join(state, safe(round.video) + '.replies.json');
+// One reply at a time per file: a second reply.js waits for the first, so neither one's reply is lost.
+const lock = file + '.lock'; const until = Date.now() + 10000;
+for (;;) { try { fs.mkdirSync(lock); break; } catch (e) { if (Date.now() > until) { try { fs.rmdirSync(lock); } catch (_) {} } else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); } }
+process.on('exit', () => { try { fs.rmdirSync(lock); } catch (_) {} });
 let all = {}; try { all = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
 all[id] = { reply: String(text), done: rest.includes('--done'), at: Date.now() };
-fs.writeFileSync(file + '.tmp', JSON.stringify(all, null, 2)); fs.renameSync(file + '.tmp', file);
+const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(all, null, 2)); fs.renameSync(tmp, file);
 console.log('Reply saved for ' + (id === 'overall' ? 'the whole-video box' : 'note ' + which) + ' of ' + round.video + (rest.includes('--done') ? ' (marked done)' : ''));

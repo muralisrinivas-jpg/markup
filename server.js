@@ -38,7 +38,7 @@ function writeState(name, body) {
   fs.writeFileSync(tmp, body); fs.renameSync(tmp, file);
 }
 // Rounds of one cut in inbox/: part2_r06.mp4, part2_r07.mp4 … are versions of the same thing.
-const ROUND = /^(.*?)([_-]?r)(\d+)(\.[A-Za-z0-9]+)$/;
+const ROUND = /^(.*?)([_-]r)(\d+)(\.[A-Za-z0-9]+)$/;      // the round needs its _ or - before the r, so chapter1 and chapter2 are not taken for rounds
 // A storyboard round is a set of pictures with the round in the middle of the name: p1_r02_board_01.jpg, p1_r02_board_02.jpg …
 const SET = /^(.*?[_-])r(\d+)([_-].+)\.(jpe?g|png|webp|gif)$/i;
 function versions(name) {
@@ -71,9 +71,9 @@ function save(data) {
 
   const md = [`# Review notes: ${data.video}`, '',
     data.kind === 'stills'
-      ? `Round ${r} · ${data.notes.length} notes · storyboard stills`
-      : `Round ${r} · ${data.notes.length} notes · ${data.width}×${data.height} · timecodes at ${data.fps} fps`, ''];
-  if (data.overall) md.push('## Whole video', '', data.overall, '');
+      ? `Round ${r} · ${data.notes.length} note${data.notes.length === 1 ? '' : 's'} · storyboard stills`
+      : `Round ${r} · ${data.notes.length} note${data.notes.length === 1 ? '' : 's'} · ${data.width}×${data.height} · timecodes at ${data.fps} fps`, ''];
+  if (data.overall) md.push(data.kind === 'stills' ? '## Whole storyboard' : '## Whole video', '', data.overall, '');
   data.notes.forEach(n => {
     const file = 'frame_' + String(n.n).padStart(2, '0') + '.jpg';
     const m = /^data:image\/jpeg;base64,(.+)$/.exec(n.image || '');
@@ -111,7 +111,20 @@ function browserForWindow() {
   return list.find(p => { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }) || null;
 }
 const OPENS = [];                 // files waiting for an open page to take them as tabs (see /open)
+// Only this computer's own Markup page (or a local command such as open.sh) may talk to the saver: a web page from
+// anywhere else is refused, whatever it asks for.
+const LOCAL_HOST = h => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(String(h || '').toLowerCase());
+function allowed(req) {
+  if (!LOCAL_HOST(String(req.headers.host || '').replace(/:\d+$/, ''))) return false;
+  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
+  const o = req.headers.origin;
+  if (o) { try { if (!LOCAL_HOST(new URL(o).hostname)) return false; } catch (_) { return false; } }
+  return true;
+}
+process.on('uncaughtException', e => console.error('MARKUP: a request failed:', e && e.message));   // one bad request never stops the saver
 http.createServer((req, res) => {
+  if (!allowed(req)) { res.writeHead(403); return res.end('Forbidden'); }
+  try { decodeURIComponent(req.url); new URL(req.url, 'http://x'); } catch (_) { res.writeHead(400); return res.end('Bad request'); }
   if (req.method === 'GET' && (req.url === '/' || req.url.startsWith('/?') || req.url === '/index.html')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return fs.createReadStream(path.join(ROOT, 'index.html')).pipe(res);
