@@ -2094,11 +2094,20 @@ if(FSWIN){ document.body.classList.add('fswin'); showFull(true); }
 // A chat that has more to review asks the saver first (open.sh). A page that is already open takes those files here and
 // adds them as tabs, so sheets, storyboards and cuts gather in one page and no second Markup page opens. A page in view
 // is asked first; a hidden one only gets the files when no page in view took them.
+// Is the reviewer really looking at this page? "visible" alone is not enough: a browser pane hidden behind another chat
+// still reports visible. Two more signs are needed. It is being drawn at a normal rate (a hidden pane gets a frame or
+// two a second; it can speed up for a moment while something drives it, so two seconds in a row must agree). And the
+// reviewer touched it in the last two minutes. Only such a page takes files from a chat; any other would swallow them
+// unseen, and the chat opens them itself instead.
+let frames = 0, framesAt = performance.now(), frameRate = 0, prevRate = 0, lastInput = 0;
+(function tick(){ frames++; const now = performance.now(); if(now - framesAt >= 1000){ prevRate = frameRate; frameRate = frames * 1000 / (now - framesAt); frames = 0; framesAt = now; } requestAnimationFrame(tick); })();
+['pointermove','pointerdown','keydown','wheel'].forEach(ev => window.addEventListener(ev, () => { lastInput = Date.now(); }, { passive:true, capture:true }));
+const onScreen = () => document.visibilityState === 'visible' && frameRate >= 8 && prevRate >= 8 && performance.now() - framesAt < 2500 && Date.now() - lastInput < 120000;
 let takingOpens = false;
 async function takeOpens(){
   if(!LOCAL || FSWIN || popped || takingOpens || BUSY) return; takingOpens = true;
   try{
-    const j = await (await fetch('opens?visible=' + (document.visibilityState === 'visible' ? 1 : 0), { cache:'no-store' })).json();
+    const j = await (await fetch('opens?visible=' + (onScreen() ? 1 : 0), { cache:'no-store' })).json();
     if(j && j.open){ const chat = String(j.chat || '').replace(/[^A-Za-z0-9_-]+/g, '').slice(0, 40); QUIET_ADD = true; try{ await openSpec(j.open, chat, true); } finally { QUIET_ADD = false; } try{ window.focus(); }catch(_){} }
   }catch(_){}
   takingOpens = false;

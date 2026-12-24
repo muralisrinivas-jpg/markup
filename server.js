@@ -186,7 +186,7 @@ if (req.method === 'GET' && q.pathname === '/archive') {
   // by link only when none did. A page in view is served at once, a hidden one after a short wait.
   if (req.method === 'GET' && q.pathname === '/opens') {
     const now = Date.now(), inView = q.searchParams.get('visible') === '1';
-    const it = OPENS.find(o => !o.taken && (inView || now - o.at > 2000));
+    const it = inView && OPENS.find(o => !o.taken);      // only a page that is on screen right now takes files: a hidden page (another chat's pane, a background tab) would swallow them unseen
     if (it) it.taken = true;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(JSON.stringify(it ? { open: it.open, chat: it.chat } : {}));
