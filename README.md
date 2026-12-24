@@ -63,7 +63,7 @@ Timecodes assume 25 fps. Change the **fps** box if your video is different.
 | Named sections | A `<video>.beats.json` beside a video in `inbox/`, `[{"label": "Title in", "a": 2.2, "b": 3.9}]`, shows as a lane of named sections on the timeline |
 | Hide marks | **Hide marks** (Shift + E), or hold **E** to hide them only while it is held |
 | Zoom and move | **Fill** and **1:1** beside Fit. Hold **Space** and drag to move around the picture with any tool; a tap of Space still plays |
-| Full screen | **Full screen** or **F**: the picture and the notes take the whole window (the top bar and timeline step aside). The browser's own full screen is used too where it is allowed; Esc, F or either **Exit full screen** button leaves it (the second one is in the bar under the picture, clear of the strip the browser slides down from the top) |
+| Full screen | **Full screen** or **F**: the picture and the notes take the whole window (the top bar steps aside; the timeline stays under the picture). The browser's own full screen is used too where it is allowed; Esc, F or either **Exit full screen** button leaves it (the second one is in the bar under the picture, clear of the strip the browser slides down from the top) |
 | Tabs | Alt + ← / → opens the tab beside this one; Alt + Shift + ← / → moves the tab |
 | Send every tab | **Send all tabs** appears when more than one tab has open notes: one saved round per file, each to its own chat |
 | Copy without sending | **Copy notes** copies this tab's open notes as text |
@@ -86,19 +86,12 @@ Timecodes assume 25 fps. Change the **fps** box if your video is different.
   from the top of the screen is the likely cause).
 - **Where the browser refuses its own full screen** (the app's built-in browser, a headless browser): the
   window-filling view, with both buttons, Esc and F, checked with real clicks and keys.
-- **Claude's own browser pane (24 Dec 2026):** the pane refuses full screen for every page (the request comes back as
-  an error, even on a real click), and no page can override that. So there **Full screen opens the file in a window of
-  its own that covers the whole monitor**: the saver starts a Chrome or Edge window with no browser bars
-  (`/fullwindow` in `server.js`), on the monitor the page is on, with the picture and the notes. The page in the pane
-  waits behind a cover and saves nothing for that file meanwhile. Esc, F or **Exit full screen** in that window saves
-  the work and closes it; the pane then reads the file's notes again and stands at the same moment. **Bring it back
-  here** on the cover closes the window from the pane. That window keeps a small browser profile of its own in
-  `reviews/.fullwindow/`.
-  - Checked on the lead's Mac: a video and a two-board storyboard open on the monitor the pane is on; a note and the
-    moment changed there come back to the pane; Esc in that window asks the saver to close it.
-  - Where no Chrome or Edge is installed, or the file was dropped in and is not in `inbox/`, the picture fills the pane
-    instead (top bar, timeline and notes step aside; **Notes** brings the notes back; **M** opens them).
-  - Not checked: Windows, Edge, and typing notes by hand in that window through a whole review.
+- **Claude's own browser pane (changed 25 Dec 2026, the lead):** the pane refuses the browser's full screen for every
+  page, and no page can override that. There **Full screen fills the pane in place**: the top bar steps aside, the
+  timeline stays under the picture, and the notes fold behind the **Notes** button (**M** opens them). It no longer
+  opens a separate window over the monitor (the 24 Dec behaviour; `/fullwindow` is still in `server.js` but the page
+  does not call it). For a bigger picture, widen the pane or open the same link in a browser, where the browser's own
+  full screen covers the monitor.
 - **Not checked:** native full screen with a video and notes open, and browsers other than the one used on that Mac.
 
 ## Open a round by link

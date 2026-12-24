@@ -265,8 +265,8 @@
   select.ver{flex:none; max-width:150px; border-radius:999px; padding:2px 8px}
   .btn.on2{background:#fff; color:#000; border-color:#fff}
   .btn.sendall{display:none}
-  body.full{grid-template-rows:minmax(0,1fr)}
-  body.full > header, body.full > .timeline{display:none}
+  body.full{grid-template-rows:minmax(0,1fr) auto}        /* full screen: the top bar steps aside, the timeline stays under the picture */
+  body.full > header{display:none}
   .fsexit{display:none} body.full .fsexit{display:inline-flex}
   body.full.nativefs{padding-top:40px}
   /* the browser refused its own full screen (an app's built-in browser): the picture takes the whole window and the
@@ -1028,8 +1028,7 @@ async function leaveWindow(){              // in the full-screen window: keep th
 function noNative(){                       // the browser gave no full screen: its own window if the saver can make one, else fill this one
   clearTimeout(inpageT);
   if(FSWIN || popped || !document.body.classList.contains('full') || nativeFs() || document.body.classList.contains('inpage')) return;
-  document.body.classList.add('inpage'); fit();          // at once, so the press shows; replaced by the window when it opens
-  popOut().then(ok => { if(!ok && document.body.classList.contains('full')) toast('The whole screen needs Chrome or Edge on this computer. The picture fills this window instead'); });
+  document.body.classList.add('inpage'); fit();          // the full view stays in this page: no separate window is opened (the lead, 25 Dec 2026)
 }
 ['fullscreenerror','webkitfullscreenerror'].forEach(ev => document.addEventListener(ev, noNative));
 function fullNotes(on){
@@ -2107,7 +2106,7 @@ async function takeOpens(){
 if(LOCAL) setInterval(takeOpens, 1500);
 
 /* ---------- start ---------- */
-setTool('arrow');
+setTool('select');                          // a review starts on the Select (move) tool, so a first click never draws by accident
 document.querySelector('.sw').click();
 document.querySelector('#speeds .sp[data-sp="1"]').classList.add('on');
 renderAll();
